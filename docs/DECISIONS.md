@@ -7,10 +7,10 @@
 **Motivazione:** il progetto usa le classi iPlug2 Plugin e iGraphics e dispone di progetti/workflow iPlug2.
 **Implicazioni:** l'integrazione della piattaforma dipende dal framework e richiede codice iPlug2 esterno.
 
-### Decisione: Divisione dinamica dentro IntelliSplit
-**Stato:** Esistente.
-**Motivazione:** `IntelliSplit.cpp` possiede l'array da 128 note e i calcoli della divisione.
-**Implicazioni:** il motore non è verificabile indipendentemente.
+### Decisione: Interfaccia indipendente per gli algoritmi di divisione
+**Stato:** Implementata.
+**Motivazione:** consentire di aggiungere implementazioni alternative senza accoppiare la logica di divisione a iPlug2, routing o UI.
+**Implicazioni:** `IntelliSplit` usa `ISplitAlgorithm`; `DynamicSplitAlgorithm` conserva l'euristica corrente. La selezione tra strategie e la relativa UI sono rinviate.
 
 ### Decisione: Due canali in uscita configurabili
 **Stato:** Esistente.

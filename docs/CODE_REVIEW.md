@@ -21,44 +21,38 @@
 
 ### Algoritmo
 - Min/Max possono essere configurati con valori non validi.
-- Smooth=0 può causare una divisione per zero in `ComputeSmoothingP`.
 - Il reset si basa sul conteggio dei campioni ed è a singolo passo.
 - Il ramo delle sovrapposizioni dopo il punto medio del candidato ha raggiungibilità limitata.
 - Il routing Mix e lo stato delle duplicazioni sinistra/destra usano vettori basati solo sul valore.
 
 ### UI
-- Gli intervalli UI delle transposizioni sono in conflitto con quelli iPlug2 e non esprimono chiaramente i semitoni negativi.
 - I cambi di canale emettono All Notes Off tramite lo stato UI, ma il flag globale `fromUI` è sensibile alla tempistica.
 - Nessuna validazione UI impedisce Min > Max.
+- I range UI di Min/Max e trasposizione sono ora allineati ai parametri.
 
 ### Tempo reale
-- Il worker thread della UI può essere attivo mentre lo stato DSP è in uso.
-- `Evolve` acquisisce `mMutex` e i lock interni di SmallSet/vettori in percorsi annidati.
 - Nei callback MIDI sono presenti allocazioni dinamiche e operazioni sui vettori.
-- `SmallSet::contains`, pur leggendo il bitset, non è bloccato; l'accesso concorrente UI/DSP non è completamente sincronizzato.
-- `IBarGraphControl` conserva un riferimento a `keyboard`; l'accesso UI/DSP non è sincronizzato esplicitamente.
+- Il grafico usa una copia UI aggiornata con snapshot atomici e messaggi da `OnIdle`; la prova in host resta da eseguire.
 
 ## Debito tecnico
-- Il motore della divisione è inseparabile da iPlug2.
-- Una sola classe centrale possiede UI, DSP, routing e stato dell'algoritmo.
+- Il calcolo della divisione è estratto dietro `ISplitAlgorithm` e coperto da test standalone; l'adattatore iPlug2 mantiene routing e UI.
 - I contenitori personalizzati espongono API bloccate e non bloccate.
 - La modalità viene rappresentata in modo incoerente dalle costanti UI normalizzate e dai valori interi DSP.
-- Non esiste alcun progetto di unit test.
-- Macro di output Debug e worker `std::thread` della UI sono incorporati nel codice del plug-in.
+- La sincronizzazione UI/DSP è separata dai callback del controllo; routing MIDI e parametri restano nell'adattatore.
 
 ## Valutazioni qualitative
-- Architettura: **Da migliorare** - responsabilità concentrate e accoppiamento iPlug2.
+- Architettura: **Migliorata** - il calcolo della divisione è disaccoppiato; routing MIDI e callback UI restano in `IntelliSplit`.
 - Qualità C++: **Sufficiente** - stato chiaro ma con proprietà mista e problemi di const/thread safety.
 - Manutenibilità: **Da migliorare** - implementazione centralizzata di oltre 500 righe e contenitori personalizzati.
-- Separazione delle responsabilità: **Da migliorare**.
+- Separazione delle responsabilità: **Parziale** - algoritmi separati dal routing; UI e routing MIDI restano accoppiati all'adattatore.
 - Correttezza MIDI: **Critica** - velocity 0, duplicazioni e identità del routing Off restano irrisolti.
 - Affidabilità dell'algoritmo: **Da migliorare** - nessun invariante formale o verifica dal vivo.
 - Prestazioni in tempo reale: **Sufficiente** - lavoro limitato sulla tastiera, ma mutex, allocazioni e thread UI richiedono revisione.
-- Gestione dei parametri: **Sufficiente** - la registrazione iPlug2 è presente, ma restano intervalli non validi e discrepanza delle transposizioni.
-- UI: **Buona** - controlli e grafico sono implementati.
-- Compatibilità Windows: **Buona** - evidenze da progetto/workflow, ma build locale non verificata in questa sessione.
+- Gestione dei parametri: **Sufficiente** - la registrazione iPlug2 è presente; resta la validazione di Min <= Max.
+- UI: **Migliorata** - i range sono allineati e il grafico non legge più lo stato DSP direttamente; test in host ancora necessari.
+- Compatibilità Windows: **Build verificata** - VST3 Release x64 compilato; prova nell'host non eseguita.
 - Compatibilità macOS: **Non verificabile** - nessun Mac/build eseguito qui.
-- Compatibilità VST3: **Non verificabile** - lo stato richiede esecuzione in un host.
+- Compatibilità VST3: **Build verificata** - l'esecuzione e il routing nell'host richiedono ancora test.
 - Compatibilità AU: **Non verificabile**.
-- Verificabilità: **Critica** - nessun motore isolato né test.
+- Verificabilità: **Parziale** - l'algoritmo ha test standalone; il routing richiede ancora test nell'host.
 - Documentazione: **Sufficiente** - il README è minimo; questa analisi fornisce ora documentazione tecnica.

@@ -15,6 +15,7 @@ BINARY_NAME = IntelliSplit
 
 // ------------------------------
 // HEADER AND LIBRARY SEARCH PATHS
+CLANG_CXX_LANGUAGE_STANDARD = c++17
 EXTRA_INC_PATHS = $(IGRAPHICS_INC_PATHS)
 EXTRA_LIB_PATHS = $(IGRAPHICS_LIB_PATHS)
 EXTRA_LNK_FLAGS = -framework Metal -framework MetalKit -framework OpenGL //$(IGRAPHICS_LNK_FLAGS)

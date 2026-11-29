@@ -1,83 +1,132 @@
 #pragma once
 
-#include <array>
 #include <algorithm>
+#include <array>
+#include <cmath>
+#include <cstddef>
+#include <cstring>
 
 #include "IControl.h"
 
-using namespace iplug::igraphics;
+template <std::size_t N_BAR>
+struct IBarGraphSnapshot
+{
+  std::array<float, N_BAR> levels{};
+  float markerPosition = 0.0f;
+};
 
-template <size_t N_BAR>
-class IBarGraphControl : public IControl
+template <std::size_t N_BAR>
+class IBarGraphControl : public iplug::igraphics::IControl
 {
 public:
-  IBarGraphControl(const iplug::igraphics::IRECT& bounds, std::array<float, N_BAR>& levels)
-    : IControl(bounds), mLevels(levels), mMarkerPos(0.0f)
+  static constexpr int kSnapshotMessageTag = 1;
+  using Snapshot = IBarGraphSnapshot<N_BAR>;
+
+  explicit IBarGraphControl(const iplug::igraphics::IRECT& bounds)
+    : iplug::igraphics::IControl(bounds)
   {
   }
 
   void Draw(iplug::igraphics::IGraphics& g) override
   {
+    using namespace iplug::igraphics;
+
     constexpr int numBars = static_cast<int>(N_BAR);
     if(numBars == 0)
       return;
 
-    float barWidth = mRECT.W() / static_cast<float>(numBars);
-    float markerheight = 20;
-    float maxHeight = mRECT.H() - markerheight; // spazio per marker sotto
+    const IColor background(255, 29, 35, 40);
+    const IColor grid(255, 53, 62, 68);
+    const IColor barColor(255, 201, 111, 42);
+    const IColor markerOutline(255, 13, 19, 23);
+    const IColor markerColor(255, 54, 226, 218);
+    const float barWidth = mRECT.W() / static_cast<float>(numBars);
+    const float markerHeight = 18.f;
+    const float maxHeight = mRECT.H() - markerHeight;
 
-    // Disegna barre
-    for (int i = 0; i < numBars; ++i)
+    g.FillRect(background, mRECT);
+
+    for (int octave = 0; octave <= numBars; octave += 12)
     {
-      float value = std::clamp(mLevels[i], 0.0f, 1.0f);
-      float barHeight = value * maxHeight;
-      float d = 0;
-      float x = mRECT.L + i * barWidth;
-      float y = mRECT.B - markerheight - barHeight;
-
-      IRECT barRect = IRECT(x, y, x + barWidth - d, mRECT.B - markerheight);
-
-      g.FillRect(COLOR_GREEN, barRect);
+      const float x = mRECT.L + octave * barWidth;
+      g.DrawLine(grid, x, mRECT.T, x, mRECT.B - markerHeight, nullptr, 0.5f);
     }
 
-    // Disegna cerchio marker (posizione float)
-    float markerRadius = 6.0f;
-    // Clamp la posizione fra 0 e numBars-1
-    float clampedPos = std::clamp(mMarkerPos, 0.0f, static_cast<float>(numBars - 1));
-    // Calcola X in base alla posizione float
-    float markerX = mRECT.L + clampedPos * barWidth + barWidth / 2.0f;
-    float markerY = mRECT.B - markerheight/2;
+    for (int level = 1; level <= 3; ++level)
+    {
+      const float y = mRECT.B - markerHeight - maxHeight * level / 4.f;
+      g.DrawLine(grid, mRECT.L, y, mRECT.R, y, nullptr, 0.5f);
+    }
 
-    float halfBase = markerRadius / 2.0f;
-    float height = std::sqrt(markerRadius * markerRadius - halfBase * halfBase);
-    float x1 = markerX;
-    float y1 = markerY - height;
-    float x2 = markerX - halfBase;
-    float y2 = markerY + height / 2.0f;
-    float x3 = markerX + halfBase;
-    float y3 = markerY + height / 2.0f;
+    for (int i = 0; i < numBars; ++i)
+    {
+      const float value = std::clamp(mLevels[i], 0.0f, 1.0f);
+      const float barHeight = value * maxHeight;
+      const float x = mRECT.L + i * barWidth;
+      const float y = mRECT.B - markerHeight - barHeight;
 
-    g.FillTriangle(COLOR_RED, x1, y1, x2, y2, x3, y3);
+      if (barHeight > 0.f)
+      {
+        const IRECT barRect(x, y, x + std::max(0.f, barWidth - 0.65f), mRECT.B - markerHeight);
+        g.FillRect(barColor, barRect);
+      }
+    }
+
+    const float clampedPos = std::clamp(mMarkerPos, 0.0f, static_cast<float>(numBars - 1));
+    const float markerX = mRECT.L + clampedPos * barWidth + barWidth / 2.f;
+    const float markerY = mRECT.B - markerHeight / 2.f;
+    const float markerRadius = 7.f;
+
+    g.DrawLine(markerOutline, markerX, mRECT.T, markerX, mRECT.B - markerHeight, nullptr, 4.f);
+    g.DrawLine(markerColor, markerX, mRECT.T, markerX, mRECT.B - markerHeight, nullptr, 2.f);
+
+    const auto drawMarkerTriangle = [&](float radius, const IColor& color) {
+      const float halfBase = radius / 2.f;
+      const float height = std::sqrt(radius * radius - halfBase * halfBase);
+      g.FillTriangle(color,
+        markerX, markerY - height,
+        markerX - halfBase, markerY + height / 2.f,
+        markerX + halfBase, markerY + height / 2.f);
+    };
+
+    drawMarkerTriangle(markerRadius + 1.5f, markerOutline);
+    drawMarkerTriangle(markerRadius, markerColor);
   }
 
-  void SetValueFromDelegate(double value, int valIdx = 0) override
+  void OnMsgFromDelegate(int msgTag, int dataSize, const void* pData) override
   {
-      SetMarkerPos(value);
+    if (msgTag != kSnapshotMessageTag || dataSize != static_cast<int>(sizeof(Snapshot)) || !pData)
+      return;
+
+    Snapshot snapshot;
+    std::memcpy(&snapshot, pData, sizeof(snapshot));
+    SetSnapshot(snapshot);
+  }
+
+  void SetSnapshot(const Snapshot& snapshot)
+  {
+    const float markerPosition = std::clamp(snapshot.markerPosition, 0.0f, static_cast<float>(N_BAR - 1));
+    if (mLevels == snapshot.levels && mMarkerPos == markerPosition)
+      return;
+
+    mLevels = snapshot.levels;
+    mMarkerPos = markerPosition;
+    SetDirty(false);
   }
 
   void SetMarkerPos(float pos)
   {
     float clampedPos = std::clamp(pos, 0.0f, static_cast<float>(N_BAR - 1));
-    if (clampedPos != this->mMarkerPos)
+    if (clampedPos != mMarkerPos)
     {
-        this->mMarkerPos = clampedPos;
-        SetDirty();
+      mMarkerPos = clampedPos;
+      SetDirty(false);
     }
   }
 
-  float GetMarkerPos() const { return this->mMarkerPos; }
+  float GetMarkerPos() const { return mMarkerPos; }
 
 private:
-  std::array<float, N_BAR>& mLevels;
-  float mMarkerPos;
+  std::array<float, N_BAR> mLevels{};
+  float mMarkerPos = 0.0f;
 };

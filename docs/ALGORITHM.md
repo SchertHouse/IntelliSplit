@@ -1,15 +1,15 @@
 # Algoritmo
 
 ## Modello implementato
-Ogni numero di nota MIDI da 0 a 127 possiede un valore di attività in virgola mobile in `keyboard[note]`.
+Ogni numero di nota MIDI da 0 a 127 possiede un valore di attività in virgola mobile in `DynamicSplitAlgorithm::mActivity[note]`.
 
 Il comportamento visivo previsto è una divisione dinamica influenzata dall'attività recente delle note. L'implementazione non mantiene mani separate come stimatori persistenti di tipo Kalman. Calcola due posizioni candidate della divisione dall'array delle attività e le combina con la posizione della nota e lo stato attivo delle duplicazioni.
 
 ## Attività della tastiera
-- Una Note On richiama `Evolve(note)`, che imposta `keyboard[note] = 1`.
-- `Evolve()` viene eseguito da `ProcessBlock` circa una volta per aggiornamento `PLUG_FPS`.
-- Ogni nota in `noteOff` ha `keyboard[note]` attenuato verso zero.
-- Quando un valore di attività scende sotto 0.5, la nota viene rimossa da `leftD` e `rightD`.
+- `ISplitAlgorithm::NoteOn` imposta l'attività della nota a 1.
+- `ISplitAlgorithm::Evolve` viene eseguito da `ProcessBlock` circa una volta per aggiornamento `PLUG_FPS`.
+- `DynamicSplitAlgorithm` attenua verso zero le note rilasciate.
+- Quando un valore di attività scende sotto 0.5, la nota viene rimossa dai vincoli dinamici sinistro e destro.
 - `Utils::Smooth` porta esattamente a zero i valori inferiori a 0.01.
 
 Lo stesso valore della tastiera viene azzerato per le note in decadimento e non viene inizializzato da un decadimento separato per nota tenuta.
@@ -23,22 +23,22 @@ Per il parametro Smooth `T`:
 
 `p = 1 - threshold^(1 / iterations)`
 
-Se `T = 0`, `iterations = 0` e la formula divide per zero. Il parametro è registrato con intervallo UI valido 0-10000 ms, quindi zero è raggiungibile. Il comportamento C++ effettivo dipende da `std::pow` e dalla divisione per zero a runtime.
+Se `T = 0`, `ComputeSmoothingP` restituisce 1 e le note rilasciate decadono immediatamente.
 
 Decadimento:
 
-`keyboard[note] = keyboard[note] * (1 - p)`
+`mActivity[note] = mActivity[note] * (1 - p)`
 
 La funzione threshold quantizza a zero i valori finali inferiori a 0.01.
 
 ## Candidati della divisione sinistra/destra
-`computeSplit(keyboard, fromLeft)` scansiona:
+`DynamicSplitAlgorithm::ComputeCandidateSplit(activity, fromLeft)` scansiona:
 - da sinistra a destra per `lSplit`;
 - da destra a sinistra per `rSplit`.
 
 Per ogni valore non nullo accumula `weightedSum += value * key` e `weightTotal += value`.
 
-Se un valore è uguale a `MAXF == 1`, la scansione si ferma su quella nota e `borderKey` assume il valore della nota.
+Se un valore è uguale a `1`, la scansione si ferma su quella nota e `borderKey` assume il valore della nota.
 
 Senza una nota massima:
 
@@ -52,12 +52,13 @@ Senza peso significativo:
 
 L'implementazione effettiva differisce tra sinistra e destra e va considerata un'euristica locale personalizzata, non una media ponderata convenzionale.
 
-## ProcessingSplit
+## Assegnazione della mano
+`DynamicSplitAlgorithm::ProcessNoteOn` combina i candidati, la nota in ingresso, i vincoli delle assegnazioni precedenti e i limiti.
 Pseudo-codice:
 
 ```text
-lSplit = computeSplit(activity, left)
-rSplit = computeSplit(activity, right)
+lSplit = ComputeCandidateSplit(activity, left)
+rSplit = ComputeCandidateSplit(activity, right)
 
 if note >= splitMid:
     splitMid = rSplit
@@ -72,10 +73,10 @@ if not reset:
         splitMid = note + 1
         doubleNote = true
 
-if leftD has notes:
-    splitMid = max(max(leftD), splitMid)
-if rightD has notes:
-    splitMid = min(min(rightD), splitMid)
+if left dynamic notes exist:
+    splitMid = max(max(left dynamic notes), splitMid)
+if right dynamic notes exist:
+    splitMid = min(min(right dynamic notes), splitMid)
 
 clamp splitMid to [Min.Range, Max.Range]
 ```
@@ -95,14 +96,14 @@ Il codice applica concettualmente prima il limite Min e poi il limite Max. Con M
 ## Init.Split
 `kSplit` è inizializzato a 63 (`127/2`) e registrato da 0 a 127.
 
-L'assegnazione del reset è `splitMid = kSplit`. La UI viene aggiornata con `SendControlValueFromDelegate`.
+L'assegnazione del reset è `mSplitPoint = kSplit`. Il DSP pubblica il nuovo stato nel mailbox atomico della UI; `OnIdle` lo inoltra al grafico con `SendControlMsgFromDelegate`.
 
-Cambiare Init.Split dalla UI imposta `reset=false`, ma non inizializza direttamente `splitMid` finché in `ProcessBlock` non si verifica la condizione di reset.
+Cambiare Init.Split richiede la cancellazione del reset tramite un flag atomico; il DSP consuma la richiesta e applica il nuovo valore quando si verifica la condizione di reset.
 
 ## Reset
-A ogni Note Off, `delayTime = mCurrentSample + Reset_ms * sampleRate`.
+A ogni Note Off, `IntelliSplit` calcola `delayTime = mCurrentSample + Reset_ms * sampleRate`.
 
-In `ProcessBlock`, se `reset` è falso, `noteOn.size()==0` e `delayTime <= blockEnd`, la divisione torna a Init.Split.
+In `ProcessBlock`, se `ISplitAlgorithm::IsJustReset()` è falso, `HasHeldNotes()` è falso e `delayTime <= blockEnd`, l'algoritmo viene resettato a Init.Split.
 
 Il reset è quindi basato sull'attività nella timeline dei campioni attivi, non sull'orologio reale. È a singolo passo e non viene animato progressivamente.
 
@@ -122,6 +123,6 @@ Nell'assegnazione delle mani il ramo `splitType` è coerente con una sola modali
 ## Limitazioni
 - Il parametro di modalità non è dichiarato esclusivo tramite parametro radio oltre il comportamento della UI.
 - L'algoritmo combina vincoli dinamici e forzati della divisione senza un modello di stato formale.
-- Smooth a 0 può raggiungere un'espressione con divisione per zero in `ComputeSmoothingP`.
+- Smooth a 0 produce un decadimento immediato; `ComputeSmoothingP` lo gestisce esplicitamente.
 - Il ramo `if (rSplit-lSplit >=0)` impedisce al ramo successivo di essere negativo, quindi il ramo delle sovrapposizioni inferiori non è raggiungibile quando la prima condizione è vera, pur potendo essere rilevante in caso contrario.
 - Il ramo `doubleNote` invia una nota a entrambe le mani.

@@ -2,6 +2,7 @@
 <Project ToolsVersion="4.0" xmlns="http://schemas.microsoft.com/developer/msbuild/2003">
   <ItemGroup>
     <ClCompile Include="..\IntelliSplit.cpp" />
+    <ClCompile Include="..\SplitAlgorithm.cpp" />
     <ClCompile Include="..\..\iPlug2\IPlug\AAX\IPlugAAX.cpp">
       <Filter>IPlug\AAX</Filter>
     </ClCompile>
@@ -41,6 +42,9 @@
     <ClCompile Include="..\..\iPlug2\IPlug\IPlugAPIBase.cpp">
       <Filter>IPlug</Filter>
     </ClCompile>
+    <ClCompile Include="..\..\iPlug2\WDL\win32_utf8.c">
+      <Filter>IPlug</Filter>
+    </ClCompile>
     <ClCompile Include="..\..\iPlug2\IPlug\IPlugParameter.cpp">
       <Filter>IPlug</Filter>
     </ClCompile>
@@ -62,6 +66,7 @@
   </ItemGroup>
   <ItemGroup>
     <ClInclude Include="..\IntelliSplit.h" />
+    <ClInclude Include="..\SplitAlgorithm.h" />
     <ClInclude Include="..\resources\resource.h">
       <Filter>resources</Filter>
     </ClInclude>

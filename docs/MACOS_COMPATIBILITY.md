@@ -75,7 +75,7 @@ Per questa analisi non era disponibile alcun Mac e nessuna build macOS viene dic
 - Se risorse ed entitlements AUv3 siano completi.
 - Se il linking universale abbia successo per tutte le librerie iPlug2 richieste.
 - Se build con code signing disabilitato siano la modalità corretta di packaging.
-- Se il comportamento dei mutex personalizzati e del worker UI funzioni con le restrizioni dello scheduler macOS.
+- Se snapshot atomici e aggiornamenti via `OnIdle` mantengano rendering e marker corretti in AU/VST3, con editor aperto/chiuso e automazione.
 
 ## Elementi dipendenti dall'ambiente
 - Certificati di firma e notarizzazione non sono rappresentati.

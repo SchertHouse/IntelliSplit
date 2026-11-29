@@ -1,34 +1,31 @@
 #pragma once
 
 #include "IPlug_include_in_plug_hdr.h"
-#include <bitset>
-#include <unordered_set>
-#include <optional>
-#include <SmallSet.h>
-#include <IBarGraphControl.h>
-#include <thread>
-#include <mutex>
-#include "Utils.h"
+#include "IBarGraphControl.h"
+#include "SplitAlgorithm.h"
 #include "ThreadSafeVector.h"
 
-#define N_KEY 128
-#define N_FINGER 5
-#define N_HAND_RANGE 12
-#define UPDATE_FREQ (1000 / PLUG_FPS)
-#define DEFAULT_SPLIT (127 / 2)
-#define B_GROUP_AUTO 0.5f
-#define B_GROUP_SX 0.0f
-#define B_GROUP_DX 1.0f
-#define N_CH 16
-#define DEFAULT_MIN 24
-#define DEFAULT_MAX 108
-#define INIT_CH_1 1
-#define INIT_CH_2 2
-#define FADETH 3
+#include <array>
+#include <atomic>
+#include <cstdint>
+#include <memory>
 
-constexpr float MAXF = 1;
-constexpr float MINF = 0;
-const int kNumPresets = 1;
+namespace intellisplit
+{
+constexpr int kNumKeys = static_cast<int>(kMidiNoteCount);
+constexpr int kNumChannels = 16;
+constexpr int kHandRange = 12;
+constexpr int kUpdateIntervalMs = 1000 / PLUG_FPS;
+constexpr int kDefaultSplit = (kNumKeys - 1) / 2;
+constexpr float kChannelModeMix = 0.5f;
+constexpr float kChannelModeLeft = 0.0f;
+constexpr float kChannelModeRight = 1.0f;
+constexpr int kDefaultMinimumNote = 24;
+constexpr int kDefaultMaximumNote = 108;
+constexpr int kInitialLeftChannel = 1;
+constexpr int kInitialRightChannel = 2;
+constexpr int kNumPresets = 1;
+}
 
 enum EParams
 {
@@ -52,58 +49,50 @@ enum EControlTags
 	kNumCtrlTags
 };
 
-using namespace iplug;
-using namespace igraphics;
-
-class IntelliSplit final : public Plugin
+class IntelliSplit final : public iplug::Plugin
 {
 public:
-	IntelliSplit(const InstanceInfo& info);
+	explicit IntelliSplit(const iplug::InstanceInfo& info);
 
 #if IPLUG_DSP // http://bit.ly/2S64BDd
-public:
-	void ProcessBlock(sample** inputs, sample** outputs, int nFrames) override;
-	void ProcessMidiMsg(const IMidiMsg& msg) override;
+	void ProcessBlock(iplug::sample** inputs, iplug::sample** outputs, int nFrames) override;
+	void ProcessMidiMsg(const iplug::IMidiMsg& msg) override;
+	void OnParamChange(int paramIdx, iplug::EParamSource source, int sampleOffset = -1) override;
 
 private:
-	int mSampleCount;
-	IBarGraphControl<N_KEY>* barGraphControl;
-	float computeSplit(const std::array<float, N_KEY>& keyboard, bool fromLeft);
-	std::thread mWorkerThread;
-	std::atomic<bool> mRunning = false;
+	using UISnapshot = IBarGraphSnapshot<intellisplit::kNumKeys>;
+
+	static_assert(std::atomic<float>::is_always_lock_free, "UI activity publication must be lock-free");
+	static_assert(std::atomic<std::uint32_t>::is_always_lock_free, "UI snapshot sequencing must be lock-free");
+	static_assert(std::atomic<bool>::is_always_lock_free, "UI commands must be lock-free");
+
+	std::unique_ptr<intellisplit::ISplitAlgorithm> mSplitAlgorithm;
+	IBarGraphControl<intellisplit::kNumKeys>* mBarGraphControl = nullptr;
+	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotActivity;
+	std::atomic<float> mUISnapshotSplitPoint{static_cast<float>(intellisplit::kDefaultSplit)};
+	std::atomic<std::uint32_t> mUISnapshotSequence{0};
+	std::atomic<bool> mCancelResetRequested{false};
+	std::uint32_t mLastUISnapshotSequence = 0;
+	bool mNeedsUISnapshot = false;
+
 	void OnUIOpen() override;
 	void OnUIClose() override;
-	std::array<float, N_KEY> keyboard = {};
-	SmallSet<std::uint8_t, 0, N_KEY> noteOn;
-	SmallSet<std::uint8_t, 0, N_KEY> noteOff;
-	uint8_t channelNote[N_CH];
-	ThreadSafeVector<uint8_t> left, leftD;
-	ThreadSafeVector<uint8_t> right, rightD;
-	float lSplit = 0, rSplit = 0, splitMid = 0;
-	int64_t delayTime = 0;
-	bool lastLeftPlay = false;
-	bool reset = false;
-	int oldCh1 = INIT_CH_1, oldCh2 = INIT_CH_2;
-	int64_t mCurrentSample = 0;
-	int64_t mNextEvolveSample = 0;
-	bool fromUI = false;
+	void OnIdle() override;
+	void PublishUISnapshot();
+	bool ReadUISnapshot(UISnapshot& snapshot, std::uint32_t& sequence) const;
+	void ApplyPendingUICommands();
 
-protected:
-	int ProcessingSplit(const IMidiMsg& msg, const std::array<float, N_KEY>& keyboard, bool noteEvent = true);
-	void Evolve(int note = -1);
-	int computeTrans(int note, int param);
-	std::mutex mMutex;
+	std::uint8_t mChannelNoteByInputChannel[intellisplit::kNumChannels]{};
+	ThreadSafeVector<std::uint8_t> mLeftNotes;
+	ThreadSafeVector<std::uint8_t> mRightNotes;
+	std::int64_t mResetDeadlineSample = 0;
+	std::int64_t mCurrentSample = 0;
+	std::int64_t mNextEvolveSample = 0;
+	int mOldLeftChannel = intellisplit::kInitialLeftChannel;
+	int mOldRightChannel = intellisplit::kInitialRightChannel;
+	std::atomic<bool> mAllNotesOffFromUI{false};
 
-	void EvolveKeyboard(float p, int note = -1) {
-
-		if(note != -1)
-			keyboard[note] = MAXF;
-
-		noteOff.remove_if_modify(
-			[&](std::uint8_t note) { return keyboard[note] <= 0; },
-			[&](std::uint8_t note) { keyboard[note] = Utils::Smooth(keyboard[note], MINF, p); if (keyboard[note] < 0.5f) { leftD.remove_value(note); rightD.remove_value(note); }
-	}
-		);
-	}
+	int TransposeNoteByOctaves(int note, int octaves) const;
+	void SendAllNotesOffFromUI(int channel);
 #endif
 };

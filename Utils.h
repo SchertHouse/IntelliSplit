@@ -1,13 +1,17 @@
 #pragma once
 
-#include <vector>
-#include <unordered_set>
 #include <algorithm>
+#include <chrono>
+#include <cmath>
+#include <cstdint>
 #include <type_traits>
-#define DECANCY_TH 0.01f
+#include <unordered_set>
+#include <vector>
 
 class Utils {
 public:
+    static constexpr float kDecayThreshold = 0.01f;
+
     template <typename Container1, typename Container2>
     static std::vector<typename std::common_type<typename Container1::value_type, typename Container2::value_type>::type>
         intersect(const Container1& c1, const Container2& c2) {
@@ -31,14 +35,17 @@ public:
         return result;
     }
 
-    static inline int64_t GetCurrentTimeMilliseconds()
+    static std::int64_t GetCurrentTimeMilliseconds()
     {
         return std::chrono::duration_cast<std::chrono::milliseconds>(
             std::chrono::steady_clock::now().time_since_epoch()
         ).count();
     }
 
-    static float ComputeSmoothingP(float updateIntervalMs, float totalDecayTimeMs, float threshold = DECANCY_TH) {
+    static float ComputeSmoothingP(float updateIntervalMs, float totalDecayTimeMs, float threshold = kDecayThreshold) {
+        if (totalDecayTimeMs <= 0.0f)
+            return 1.0f;
+
         float iterations = totalDecayTimeMs / updateIntervalMs;
         float p = 1.0f - std::pow(threshold, 1.0f / iterations);
         return p;
@@ -46,6 +53,6 @@ public:
 
     static float Smooth(float b, float newVal, float p) {
         float val = b * (1 - p) + newVal * p;
-        return val < DECANCY_TH ? 0 : val;
+        return val < kDecayThreshold ? 0 : val;
     }
 };

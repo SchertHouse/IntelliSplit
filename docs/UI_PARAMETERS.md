@@ -10,8 +10,8 @@
 | kTimeReset | Manopola Reset | 0-10000 ms, 3000 ms | Ritardo di inattività prima del reset |
 | kOutputChannelSx | Casella Canale sinistro | 1-16, 1 | Canale MIDI sinistro |
 | kOutputChannelDx | Casella Canale destro | 1-16, 2 | Canale MIDI destro |
-| kOutputTrasSx | Casella Trasposizione sinistra | iPlug2 -128..127, 0 internamente | Trasposizione della mano sinistra |
-| kOutputTrasDx | Casella Trasposizione destra | iPlug2 -128..127, 0 internamente | Trasposizione della mano destra |
+| kOutputTrasSx | Casella Octave 1 | -10..10, 0 | Spostamento d'ottava della mano sinistra |
+| kOutputTrasDx | Casella Octave 2 | -10..10, 0 | Spostamento d'ottava della mano destra |
 | kButtonGroup | Pulsanti SX/Mix/DX | interno -1..1, normalizzato 0..1 | Priorità del routing |
 
 ## Smooth
@@ -24,7 +24,7 @@ Registrato con un limite superiore di 24 unità di semitoni e utilizzato nei cal
 Sono due caselle indipendenti. Nessuna validazione impedisce visivamente `Min > Max`.
 
 ## Init.Split
-Collegato direttamente a `kSplit`; l'azione UI imposta `reset=false`.
+Collegato direttamente a `kSplit`. Le richieste di cancellazione del reset vengono trasferite al DSP con un flag atomico; il DSP applica la richiesta nel proprio callback.
 
 ## Reset
 Collegato direttamente a `kTimeReset`.
@@ -35,11 +35,7 @@ I parametri dei canali contengono valori da 1 a 16. Il DSP li converte in 0-15 s
 I gestori UI inviano All Notes Off sul vecchio canale e aggiornano `oldCh1`/`oldCh2`.
 
 ## Trasposizione
-L'intervallo del parametro iPlug2 è -128..127, ma le caselle UI sono attualmente configurate per valori soltanto positivi:
-- Sinistra: predefinito 24, minimo 1, massimo 128
-- Destra: predefinito 108, minimo 1, massimo 128
-
-Questa incongruenza impedisce alla UI di esporre correttamente l'intervallo negativo e nullo e non mostra chiaramente il significato MIDI in semitoni da -128 a +127.
+Le caselle `Octave 1` e `Octave 2` impostano uno spostamento d'ottava indipendente per ciascuna mano. Zero mantiene l'ottava di riferimento; ogni incremento o decremento sposta la nota di 12 semitoni. L'intervallo è da -10 a +10 ottave. Le note risultanti fuori dall'intervallo MIDI 0-127 non vengono inviate.
 
 ## Modalità dei pulsanti
 `SX`, `Mix` e `DX` sono pulsanti ordinari. Le relative azioni aggiornano `kButtonGroup` e impostano esplicitamente i valori visivi degli altri pulsanti.
@@ -49,7 +45,9 @@ Il parametro `kButtonGroup` ha intervallo intero -1..1 e viene normalizzato a 0.
 ## Sincronizzazione
 I parametri sono posseduti da iPlug2 e possono essere automatizzati. I controlli UI chiamano `SetValueFromDelegate` durante l'inizializzazione del layout.
 
-Il marcatore del grafico viene aggiornato con `SendControlValueFromDelegate(kBarGraphControl, splitMid)`.
+Il grafico riceve una copia dello snapshot DSP tramite `SendControlMsgFromDelegate` da `OnIdle`; non legge l'array dell'algoritmo e non viene aggiornato dal thread audio. All'apertura viene sincronizzato con l'ultimo snapshot disponibile o, prima del primo snapshot DSP, con `kSplit`.
+
+I campi Min e Max espongono entrambi 0..127. L'intervallo è allineato al parametro; la validazione della relazione Min <= Max resta da implementare.
 
 ## Persistenza
 Il repository abilita l'infrastruttura iPlug2 degli stati con `PLUG_DOES_STATE_CHUNKS 0`. Preset e persistenza dei parametri dipendono quindi dalla serializzazione e dall'automazione dei parametri iPlug2 anziché da codice personalizzato di stato.

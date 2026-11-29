@@ -7,15 +7,15 @@ IntelliSplit è un processore MIDI scritto in C++ con iPlug2 che assegna dinamic
 Preservare e migliorare la divisione dinamica mantenendo la compatibilità VST3 con Windows/macOS e AU con macOS. Non considerare completa una funzionalità finché non viene testata in un host reale o mediante una build verificata.
 
 ## Architettura
-- La classe centrale `IntelliSplit` possiede parametri, callback UI, stato della divisione, DSP e routing MIDI.
+- `IntelliSplit` collega parametri iPlug2, UI e routing MIDI a un'implementazione di `ISplitAlgorithm`.
+- `DynamicSplitAlgorithm` contiene l'attuale algoritmo di divisione e il relativo stato, senza dipendenze da iPlug2.
 - `IBarGraphControl` visualizza i valori di attività delle 128 note e la posizione della divisione.
-- `SmallSet` tiene traccia dei set di Note On/Off.
 - `ThreadSafeVector` tiene traccia delle assegnazioni attive alle mani.
-- `Utils` implementa lo smoothing.
+- `Utils` implementa lo smoothing condiviso.
 - iPlug2 fornisce l'integrazione del plug-in e le infrastrutture per preset e parametri.
 
 ## Tecnologie
-- C++
+- C++17
 - iPlug2
 - iGraphics
 - VST3
@@ -26,11 +26,15 @@ Preservare e migliorare la divisione dinamica mantenendo la compatibilità VST3 
 ## iPlug2
 Il repository non include iPlug2. Occorre clonarlo come `../../iPlug2` o configurarlo tramite le proprietà del progetto.
 
-I workflow di build fissano la revisione iPlug2 `61c042e936d832b6c7d93c5dd8b7e09cf2518bb9`.
+I workflow di build fissano la revisione iPlug2 `bae0ef8dae862d181e19abfbe38fcab24e36db8e` (2026-11-29).
+Il codice del progetto usa C++17 su Windows, macOS e iOS; le direttive `IPLUG_DSP` e `IPLUG_EDITOR` selezionano funzionalità iPlug2 e non varianti specifiche di piattaforma.
 
 ## Struttura del repository
 - `IntelliSplit.cpp`
 - `IntelliSplit.h`
+- `SplitAlgorithm.h`
+- `SplitAlgorithm.cpp`
+- `tests/SplitAlgorithmTests.cpp`
 - `IBarGraphControl.h`
 - `SmallSet.h`
 - `ThreadSafeVector.h`
@@ -44,9 +48,9 @@ I workflow di build fissano la revisione iPlug2 `61c042e936d832b6c7d93c5dd8b7e09
 - `docs/`
 
 ## Algoritmo
-Ogni numero di nota MIDI possiede un valore di attività. La Note On lo imposta a 1. Lo stato tenuto/rilasciato viene aggiunto a `noteOff`, dopodiché `EvolveKeyboard` attenua il valore in base a Smooth. `computeSplit` genera i candidati sinistro e destro partendo dall'attività ponderata della tastiera. `ProcessingSplit` combina candidati, Range, stato delle ripetizioni e limiti Min/Max.
+Ogni numero di nota MIDI possiede un valore di attività in `DynamicSplitAlgorithm`. La Note On lo imposta a 1; le note rilasciate vengono attenuate in base a Smooth. Il calcolo dei candidati e la scelta della mano sono implementati dietro `ISplitAlgorithm`; `IntelliSplit` inoltra gli eventi e applica il routing MIDI.
 
-Il reset avviene dopo l'assenza di note attive e trascorso il tempo configurato in Reset, ripristinando `splitMid` al valore Init.Split.
+Il reset avviene dopo l'assenza di note attive e trascorso il tempo configurato in Reset, ripristinando il punto di divisione al valore Init.Split.
 
 Modalità:
 - SX: solo sinistra
@@ -64,7 +68,7 @@ Modalità:
 - Modalità canale: SX/Mix/DX
 
 ## Flusso MIDI
-`ProcessMidiMsg` aggiorna i set delle note, modifica l'attività della tastiera, sceglie una mano, applica la transposizione se necessario e invia il MIDI in uscita.
+`ProcessMidiMsg` inoltra le note a `ISplitAlgorithm`, poi applica transposizione e routing MIDI all'assegnazione restituita.
 
 I rischi noti includono la Note On con velocity pari a zero, le note duplicate, il routing che può cambiare alla Note Off, la mancanza di transposizione nella poly pressure e le transposizioni fuori intervallo.
 
@@ -99,7 +103,6 @@ Rischi ad alta priorità:
 - i conteggi delle note duplicate vengono persi;
 - il routing della Note Off non viene conservato per singolo evento On;
 - la UI e il routing delle transposizioni non coincidono;
-- Smooth=0 può causare una divisione per zero;
 - Min > Max è possibile.
 
 ## Documentazione

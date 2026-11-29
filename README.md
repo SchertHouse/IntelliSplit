@@ -23,7 +23,7 @@ Il progetto usa `projects\IntelliSplit-vst3.vcxproj` con toolset MSVC v143.
 iPlug2 non e' incluso nel repository. Il workflow GitHub usa la revisione:
 
 ```text
-61c042e936d832b6c7d93c5dd8b1e09cf2518bb9
+bae0ef8dae862d181e19abfbe38fcab24e36db8e
 ```
 
 Posizionare iPlug2 accanto alla cartella del repository o configurare `IPLUG2_ROOT` nel progetto. Esempio con cartelle separate:

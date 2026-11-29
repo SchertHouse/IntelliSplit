@@ -7,8 +7,10 @@
 - macOS: Xcode e runner macOS 15 per i workflow del repository.
 - Python 3.12 per la configurazione dei workflow GitHub.
 
+Il progetto dichiara C++17 in modo esplicito per MSVC e nei file `.xcconfig` macOS/iOS, necessario per le API standard utilizzate (`std::optional` e `std::clamp`). Le opzioni specifiche per architettura restano confinate alla configurazione di build; il codice applicativo è condiviso fra i target.
+
 ## Revisione iPlug2
-Tutti e tre i workflow verificano la revisione iPlug2 `61c042e936d832b6c7d93c5dd8b7e09cf2518bb9` prima della configurazione della build.
+Tutti e tre i workflow eseguono il checkout della revisione iPlug2 fissata `bae0ef8dae862d181e19abfbe38fcab24e36db8e` (2026-11-29); non serve un passaggio separato per riverificare l'hash del checkout.
 
 ## Windows
 La soluzione è `IntelliSplit.sln`. Il progetto VST3 è `projects/IntelliSplit-vst3.vcxproj`.
@@ -38,11 +40,13 @@ L'output PDB è configurato in `config\IntelliSplit-win.props` come `build-win\p
 3. Caricare IntelliSplit e confermare che ingresso e uscita MIDI siano abilitati.
 4. Inoltrare una tastiera o sorgente MIDI al plug-in.
 5. Configurare due destinazioni e selezionarle per i canali sinistro/destro.
-6. Testare canali, trasposizione, tutte le modalità di priorità, reset e automazione dei parametri.
+6. Testare canali, spostamenti di ottava -1, 0 e +1, tutte le modalità di priorità, reset e automazione dei parametri.
 7. Tenere e rilasciare note duplicate e testare il retrigger.
 8. Cambiare canali/trasposizione mentre le note sono tenute.
 9. Verificare il comportamento di All Notes Off.
 10. Salvare e ripristinare rack/preset di Cantabile e stato del plug-in.
+11. Provare gli spostamenti di ottava negativi, zero e positivi, verificando che le note trasposte oltre 0-127 non vengano inviate; provare Min/Max ai limiti 0 e 127.
+12. Tenere MIDI in riproduzione, aprire/chiudere ripetutamente la UI e verificare aggiornamento del grafico e assenza di glitch audio.
 
 Tale test non è stato eseguito in questa fase di analisi.
 
@@ -57,6 +61,7 @@ Il workflow macOS:
 Il workflow `IntelliSplit-macOS-AU.yml` attende il bundle AU in `$HOME/Library/Audio/Plug-Ins/Components/IntelliSplit.component`, quindi lo pacchettizza e lo carica come artefatto.
 
 Nessuna build macOS è stata eseguita localmente. La disponibilità di macOS nelle GitHub Actions non costituisce prova di un test locale interattivo riuscito.
+Sul Mac verificare inoltre l'apertura/chiusura ripetuta della UI, aggiornamenti del grafico durante MIDI, automazione di Init.Split, scale Retina e comportamento sia AU sia VST3.
 
 ## Comandi di build macOS
 VST3:
@@ -71,5 +76,14 @@ AU:
 xcodebuild -project projects/IntelliSplit-macOS.xcodeproj -target AU -configuration Release -sdk macosx ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO build
 ```
 
-## Test
-Non è presente alcun progetto unit test dedicato o runner automatizzato nell'inventario del repository. Il comportamento del motore deve essere estratto dietro interfacce indipendenti da iPlug2 prima di poter eseguire deterministicamente una suite di unit test.
+## Test algoritmo
+I test indipendenti da iPlug2 sono in `tests\SplitAlgorithmTests.cpp`. Da **Developer Command Prompt for VS 2022**, nella radice del repository:
+
+```bat
+cl /nologo /EHsc /std:c++17 /I . /c tests\SplitAlgorithmTests.cpp /Fo"%TEMP%\SplitAlgorithmTests.obj"
+cl /nologo /EHsc /std:c++17 /I . /c SplitAlgorithm.cpp /Fo"%TEMP%\SplitAlgorithm.obj"
+link /nologo "%TEMP%\SplitAlgorithmTests.obj" "%TEMP%\SplitAlgorithm.obj" /OUT:"%TEMP%\SplitAlgorithmTests.exe"
+"%TEMP%\SplitAlgorithmTests.exe"
+```
+
+I test coprono assegnazione sinistra/destra/entrambe, limiti Min/Max, ciclo di rilascio/decadimento e Smooth pari a zero. Il test manuale del routing MIDI nell'host rimane necessario.

@@ -2,31 +2,88 @@
 #include "IPlug_include_in_plug_src.h"
 #include "IControls.h"
 #include "Utils.h"
-#include "IBarGraphControl.h"
-#include <iostream>
+
+#include <atomic>
+
+using namespace iplug;
+using namespace iplug::igraphics;
+
+namespace
+{
+constexpr int kMaxOctaveShift = intellisplit::kNumKeys / 12;
+
+class IntelliSplitFaceplateControl final : public IControl
+{
+public:
+	explicit IntelliSplitFaceplateControl(const IRECT& bounds)
+		: IControl(bounds)
+	{
+	}
+
+	void Draw(IGraphics& g) override
+	{
+		const IColor background(255, 24, 29, 34);
+		const IColor header(255, 31, 38, 44);
+		const IColor surface(255, 39, 46, 52);
+		const IColor graphSurface(255, 29, 35, 40);
+		const IColor border(255, 76, 86, 93);
+		const IColor divider(255, 63, 72, 79);
+		const IColor accent(255, 230, 143, 55);
+		const IColor title(255, 232, 236, 238);
+		const IColor muted(255, 142, 153, 160);
+
+		g.FillRect(background, mRECT);
+		g.FillRoundRect(background, IRECT(mRECT.L + 4.f, mRECT.T + 3.f, mRECT.R - 4.f, mRECT.B - 4.f), 5.f);
+		g.DrawRoundRect(border, IRECT(mRECT.L + 4.f, mRECT.T + 3.f, mRECT.R - 4.f, mRECT.B - 4.f), 5.f);
+		g.FillRect(header, IRECT(mRECT.L + 5.f, mRECT.T + 4.f, mRECT.R - 5.f, mRECT.T + 39.f));
+
+		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 42.f, mRECT.R - 10.f, mRECT.T + 109.f), 3.f);
+		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 113.f, mRECT.R - 10.f, mRECT.T + 166.f), 3.f);
+		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 170.f, mRECT.R - 10.f, mRECT.T + 223.f), 3.f);
+		g.FillRoundRect(graphSurface, IRECT(mRECT.L + 10.f, mRECT.T + 227.f, mRECT.R - 10.f, mRECT.B - 7.f), 3.f);
+
+		g.DrawLine(divider, mRECT.L + 10.f, mRECT.T + 111.f, mRECT.R - 10.f, mRECT.T + 111.f);
+		g.DrawLine(divider, mRECT.L + 10.f, mRECT.T + 168.f, mRECT.R - 10.f, mRECT.T + 168.f);
+		g.DrawLine(divider, mRECT.L + 10.f, mRECT.T + 225.f, mRECT.R - 10.f, mRECT.T + 225.f);
+
+		g.DrawText(IText(17.f, title, nullptr, EAlign::Near, EVAlign::Middle),
+			"INTELLISPLIT", IRECT(mRECT.L + 15.f, mRECT.T + 2.f, mRECT.L + 205.f, mRECT.T + 23.f));
+		g.DrawText(IText(11.f, muted, nullptr, EAlign::Near, EVAlign::Middle),
+			"MIDI PERFORMANCE PROCESSOR", IRECT(mRECT.L + 16.f, mRECT.T + 23.f, mRECT.L + 250.f, mRECT.T + 38.f));
+		g.DrawText(IText(11.f, accent, nullptr, EAlign::Near, EVAlign::Middle),
+			"NOTE ACTIVITY", IRECT(mRECT.L + 16.f, mRECT.T + 227.f, mRECT.L + 125.f, mRECT.T + 244.f));
+		g.DrawText(IText(11.f, muted, nullptr, EAlign::Far, EVAlign::Middle),
+			"128 KEYS", IRECT(mRECT.R - 110.f, mRECT.T + 227.f, mRECT.R - 16.f, mRECT.T + 244.f));
+	}
+
+	bool IsHit(float, float) const override { return false; }
+};
+}
 
 IntelliSplit::IntelliSplit(const InstanceInfo& info)
-	: Plugin(info, MakeConfig(kNumParams, kNumPresets))
+	: Plugin(info, MakeConfig(kNumParams, intellisplit::kNumPresets))
+	, mSplitAlgorithm(std::make_unique<intellisplit::DynamicSplitAlgorithm>())
 {
-	mRunning = false;
+	for (auto& level : mUISnapshotActivity)
+		level.store(0.0f, std::memory_order_relaxed);
 
 	GetParam(kParamPSmooth)->InitDouble("Smooth", 500., 0., 10000., 1., "ms");
 	GetParam(kTimeReset)->InitDouble("Reset", 3000., 0., 10000., 1., "ms");
 
-	GetParam(kOutputChannelSx)->InitInt("Out Channel 1", INIT_CH_1, 1, N_CH);
-	GetParam(kOutputChannelDx)->InitInt("Out Channel 2", INIT_CH_2, 1, N_CH);
+	GetParam(kOutputChannelSx)->InitInt("Out Channel 1", intellisplit::kInitialLeftChannel, 1, intellisplit::kNumChannels);
+	GetParam(kOutputChannelDx)->InitInt("Out Channel 2", intellisplit::kInitialRightChannel, 1, intellisplit::kNumChannels);
 
-	GetParam(kOutputTrasSx)->InitInt("Trans. Ch 1", 0, -N_KEY, N_KEY);
-	GetParam(kOutputTrasDx)->InitInt("Trans. Ch 2", 0, -N_KEY, N_KEY);
+	GetParam(kOutputTrasSx)->InitInt("Octave 1", 0, -kMaxOctaveShift, kMaxOctaveShift);
+	GetParam(kOutputTrasDx)->InitInt("Octave 2", 0, -kMaxOctaveShift, kMaxOctaveShift);
 
-	GetParam(kOutputMin)->InitInt("Min", DEFAULT_MIN, 0, N_KEY - 1);
-	GetParam(kOutputMax)->InitInt("Max", DEFAULT_MAX, 0, N_KEY - 1);
+	GetParam(kOutputMin)->InitInt("Min", intellisplit::kDefaultMinimumNote, 0, intellisplit::kNumKeys - 1);
+	GetParam(kOutputMax)->InitInt("Max", intellisplit::kDefaultMaximumNote, 0, intellisplit::kNumKeys - 1);
 
-	GetParam(kSplit)->InitInt("Split Note Number", DEFAULT_SPLIT, 0, N_KEY - 1);
+	GetParam(kSplit)->InitInt("Split Note Number", intellisplit::kDefaultSplit, 0, intellisplit::kNumKeys - 1);
 
 	GetParam(kButtonGroup)->InitInt("Channel Mode", 0, -1, 1);
 
-	GetParam(kParamRange)->InitDouble("Range", N_HAND_RANGE, 0., 24., 1., "");
+	GetParam(kParamRange)->InitDouble("Range", intellisplit::kHandRange, 0., 24., 1., "");
 
 #if IPLUG_DSP
 	SetTailSize(4410000);
@@ -40,119 +97,141 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 	mLayoutFunc = [&](IGraphics* pGraphics) {
 
 		pGraphics->LoadFont("Roboto-Regular", ROBOTO_FN);
-		pGraphics->AttachPanelBackground(COLOR_GRAY);
+		pGraphics->AttachPanelBackground(IColor(255, 24, 29, 34));
 
 		const IRECT bounds = pGraphics->GetBounds();
-		const float centerX = bounds.MW();
-		const float ratioW = 3;
-		const float ratioH = 20;
-		const float paddingW = bounds.W() / ((4 * ratioW) + 5);
-		const float paddingH = bounds.H() / ((5 * ratioH) + 6);
+		pGraphics->AttachControl(new IntelliSplitFaceplateControl(bounds));
 
-		const float columnW = paddingW * ratioW;
-		const float rowH = paddingH * ratioH;
-		const float numberBoxW = paddingW * ratioW;
-		const float numberBoxH = rowH / 1.4f;
-		const float knobSize = columnW > rowH ? rowH : columnW;
-		const float buttonW = columnW;
-		const float buttonH = rowH / 2.5f;
+		const IColor panelColor(255, 39, 46, 52);
+		const IColor offColor(255, 93, 104, 111);
+		const IColor activeColor(255, 230, 143, 55);
+		const IColor frameColor(255, 99, 110, 117);
+		const IColor highlightColor(255, 255, 188, 94);
+		const IColor shadowColor(60, 0, 0, 0);
+		const IColor secondaryColor(255, 64, 164, 151);
+		const IColor tertiaryColor(255, 195, 205, 209);
+		const IText labelText(12.f, IColor(255, 163, 173, 179), nullptr, EAlign::Center, EVAlign::Middle);
+		const IText valueText(13.f, IColor(255, 232, 236, 238), nullptr, EAlign::Center, EVAlign::Middle);
+		const IText numberValueText(16.f, IColor(255, 242, 245, 246), nullptr, EAlign::Center, EVAlign::Middle);
+		const IText buttonValueText(16.f, IColor(255, 255, 250, 240), nullptr, EAlign::Center, EVAlign::Middle);
+		const IVStyle hardwareStyle = DEFAULT_STYLE
+			.WithColor(kBG, panelColor)
+			.WithColor(kFG, offColor)
+			.WithColor(kPR, activeColor)
+			.WithColor(kFR, frameColor)
+			.WithColor(kHL, highlightColor)
+			.WithColor(kSH, shadowColor)
+			.WithColor(kX1, activeColor)
+			.WithColor(kX2, secondaryColor)
+			.WithColor(kX3, tertiaryColor)
+			.WithLabelText(labelText)
+			.WithValueText(valueText)
+			.WithRoundness(0.16f)
+			.WithFrameThickness(1.f)
+			.WithDrawShadows(false);
+		const IVStyle numberBoxStyle = hardwareStyle.WithValueText(numberValueText);
+		const IVStyle buttonStyle = hardwareStyle
+			.WithColor(kPR, IColor(255, 156, 71, 20))
+			.WithValueText(buttonValueText);
 
-		// Manopola Smooth centrata in alto
+		const float margin = 12.f;
+		const float innerWidth = bounds.W() - 2.f * margin;
+		const float topGap = 6.f;
+		const float topCellWidth = (innerWidth - 4.f * topGap) / 5.f;
+		const float topRowY = bounds.T + 44.f;
+		const float knobHeight = 62.f;
+		const float numberHeight = 50.f;
 
-		IRECT SmoothRect = IRECT::MakeXYWH(centerX - knobSize - paddingW / 2, paddingH, knobSize, knobSize);
-		IRECT minRect = SmoothRect.GetCentredInside(numberBoxW, numberBoxH).GetTranslated(-knobSize - paddingW, 0);
+		auto topCell = [&](int index) {
+			return IRECT::MakeXYWH(bounds.L + margin + index * (topCellWidth + topGap),
+				topRowY, topCellWidth, knobHeight);
+		};
 
-		IRECT rangeRect = SmoothRect.GetTranslated(paddingW + knobSize, 0);
-		IRECT maxRect = rangeRect.GetCentredInside(numberBoxW, numberBoxH).GetTranslated(paddingW + knobSize, 0);
+		const IRECT minRect = IRECT::MakeXYWH(topCell(0).L, topRowY + 6.f, topCellWidth, numberHeight);
+		const IRECT smoothRect = topCell(1);
+		const IRECT rangeRect = topCell(2);
+		const IRECT resetRect = topCell(3);
+		const IRECT maxRect = IRECT::MakeXYWH(topCell(4).L, topRowY + 6.f, topCellWidth, numberHeight);
 
-		pGraphics->AttachControl(new IVKnobControl(SmoothRect, kParamPSmooth));
-		pGraphics->AttachControl(new IVKnobControl(rangeRect, kParamRange));
-		pGraphics->AttachControl(new IVNumberBoxControl(minRect, kOutputMin, nullptr, "Min", DEFAULT_STYLE, true, 1, 1, N_KEY - 1, "%0.0f", false));
-		pGraphics->AttachControl(new IVNumberBoxControl(maxRect, kOutputMax, nullptr, "Max", DEFAULT_STYLE, true, 1, 1, N_KEY - 1, "%0.0f", false));
+		pGraphics->AttachControl(new IVNumberBoxControl(minRect, kOutputMin, nullptr, "MIN", numberBoxStyle, true, intellisplit::kDefaultMinimumNote, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
+		pGraphics->AttachControl(new IVKnobControl(smoothRect, kParamPSmooth, "SMOOTH", hardwareStyle));
+		pGraphics->AttachControl(new IVKnobControl(rangeRect, kParamRange, "RANGE", hardwareStyle));
+		pGraphics->AttachControl(new IVKnobControl(resetRect, kTimeReset, "RESET", hardwareStyle));
+		pGraphics->AttachControl(new IVNumberBoxControl(maxRect, kOutputMax, nullptr, "MAX", numberBoxStyle, true, intellisplit::kDefaultMaximumNote, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
 
-		// IVNumberBoxControl (Output Channel 1 e 2)
-		float topY = paddingH * 2 + rowH + rowH / 2 - numberBoxH / 2;
+		const float channelY = bounds.T + 116.f;
+		const float channelGap = 8.f;
+		const float channelWidth = (innerWidth - 2.f * channelGap) / 3.f;
+		IRECT ch1Rect = IRECT::MakeXYWH(bounds.L + margin, channelY, channelWidth, 47.f);
+		IRECT splRect = IRECT::MakeXYWH(ch1Rect.R + channelGap, channelY, channelWidth, 47.f);
+		IRECT ch2Rect = IRECT::MakeXYWH(splRect.R + channelGap, channelY, channelWidth, 47.f);
 
-		IRECT ch1Rect = IRECT::MakeXYWH(centerX - numberBoxW * 1.5f - paddingW, topY, numberBoxW, numberBoxH);
-		IRECT splRect = IRECT::MakeXYWH(centerX - numberBoxW * .5f, topY, numberBoxW, numberBoxH);
-		IRECT ch2Rect = IRECT::MakeXYWH(centerX + numberBoxW * .5f + paddingW, topY, numberBoxW, numberBoxH);
-
-		oldCh1 = GetParam(kOutputChannelSx)->Int() - 1;
-		oldCh2 = GetParam(kOutputChannelDx)->Int() - 1;
+		mOldLeftChannel = GetParam(kOutputChannelSx)->Int() - 1;
+		mOldRightChannel = GetParam(kOutputChannelDx)->Int() - 1;
 
 		auto numberBoxHandler = [this](IControl* pCaller)
 			{
 				int paramIdx = pCaller->GetParamIdx();
 				DBGMSG("Handler chiamato da paramIdx=%d\n", paramIdx);
-				IMidiMsg msg;
 
 				if (paramIdx == kOutputChannelSx)
 				{
 					int channel = static_cast<IVNumberBoxControl*>(pCaller)->GetRealValue() - 1;
-					fromUI = true;
-					msg.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, oldCh1);
-					SendMidiMsgFromUI(msg);
-					DBGMSG("kAllNotesOff=%d\n", oldCh1);
-					oldCh1 = channel;
+					SendAllNotesOffFromUI(mOldLeftChannel);
+					mOldLeftChannel = channel;
 				}
 				else if (paramIdx == kOutputChannelDx)
 				{
 					int channel = static_cast<IVNumberBoxControl*>(pCaller)->GetRealValue() - 1;
-					fromUI = true;
-					msg.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, oldCh2);
-					SendMidiMsgFromUI(msg);
-					DBGMSG("kAllNotesOff=%d\n", oldCh2);
-					oldCh2 = channel;
+					SendAllNotesOffFromUI(mOldRightChannel);
+					mOldRightChannel = channel;
 				}
 				else if (paramIdx == kSplit)
 				{
-					reset = false;
-					DBGMSG("Handler chiamato da reset");
+					if (mBarGraphControl)
+						mBarGraphControl->SetMarkerPos(static_cast<float>(GetParam(kSplit)->Value()));
 				}
-				else if (paramIdx == kOutputTrasSx) {
+				else if (paramIdx == kOutputTrasSx)
+				{
 					int channel = GetParam(kOutputChannelSx)->Int() - 1;
-					fromUI = true;
-					msg.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, channel);
-					SendMidiMsgFromUI(msg);
-					DBGMSG("kAllNotesOff=%d\n", channel);
+					SendAllNotesOffFromUI(channel);
 
 				}
-				else if (paramIdx == kOutputTrasDx) {
+				else if (paramIdx == kOutputTrasDx)
+				{
 					int channel = GetParam(kOutputChannelDx)->Int() - 1;
-					fromUI = true;
-					msg.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, channel);
-					SendMidiMsgFromUI(msg);
-					DBGMSG("kAllNotesOff=%d\n", channel);
+					SendAllNotesOffFromUI(channel);
 				}
 			};
-		pGraphics->AttachControl(new IVNumberBoxControl(ch1Rect, kOutputChannelSx, numberBoxHandler, "Ch1", DEFAULT_STYLE, true, 1, 1, N_CH, "%0.0f", false));
-		pGraphics->AttachControl(new IVNumberBoxControl(splRect, kSplit, numberBoxHandler, "Init.Split", DEFAULT_STYLE, true, DEFAULT_SPLIT, 0, N_KEY - 1, "%0.0f", false));
-		pGraphics->AttachControl(new IVNumberBoxControl(ch2Rect, kOutputChannelDx, numberBoxHandler, "Ch2", DEFAULT_STYLE, true, 2, 1, N_CH, "%0.0f", false));
+		pGraphics->AttachControl(new IVNumberBoxControl(ch1Rect, kOutputChannelSx, numberBoxHandler, "OUT 1 CH", numberBoxStyle, true, 1, 1, intellisplit::kNumChannels, "%0.0f", false));
+		pGraphics->AttachControl(new IVNumberBoxControl(splRect, kSplit, numberBoxHandler, "SPLIT NOTE", numberBoxStyle, true, intellisplit::kDefaultSplit, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
+		pGraphics->AttachControl(new IVNumberBoxControl(ch2Rect, kOutputChannelDx, numberBoxHandler, "OUT 2 CH", numberBoxStyle, true, 2, 1, intellisplit::kNumChannels, "%0.0f", false));
 
-		//Transponse
-		float transY = paddingH * 3 + rowH * 2 + rowH / 2 - numberBoxH / 2;
-		IRECT Tr1Rect = IRECT::MakeXYWH(ch1Rect.L, transY, numberBoxW, numberBoxH);
-		IRECT resetRect = IRECT::MakeXYWH(splRect.L, paddingH * 3 + rowH * 2 + rowH / 2 - knobSize / 2, knobSize, knobSize);
-		IRECT Tr2Rect = IRECT::MakeXYWH(ch2Rect.L, transY, numberBoxW, numberBoxH);
+		const float transY = bounds.T + 174.f;
+		const float transWidth = 78.f;
+		const float modeGap = 8.f;
+		const float modeWidth = innerWidth - 2.f * transWidth - 2.f * modeGap;
+		IRECT Tr1Rect = IRECT::MakeXYWH(bounds.L + margin, transY, transWidth, 43.f);
+		IRECT modeRect = IRECT::MakeXYWH(Tr1Rect.R + modeGap, transY, modeWidth, 43.f);
+		IRECT Tr2Rect = IRECT::MakeXYWH(modeRect.R + modeGap, transY, transWidth, 43.f);
 
-		pGraphics->AttachControl(new IVKnobControl(resetRect, kTimeReset));
-		pGraphics->AttachControl(new IVNumberBoxControl(Tr1Rect, kOutputTrasSx, numberBoxHandler, "Trans.Ch1", DEFAULT_STYLE, true, 24, 1, N_KEY, "%0.0f", false));
-		pGraphics->AttachControl(new IVNumberBoxControl(Tr2Rect, kOutputTrasDx, numberBoxHandler, "Trans.Ch2", DEFAULT_STYLE, true, 108, 1, N_KEY, "%0.0f", false));
+		pGraphics->AttachControl(new IVNumberBoxControl(Tr1Rect, kOutputTrasSx, numberBoxHandler, "OCTAVE 1", numberBoxStyle, true, 0, -kMaxOctaveShift, kMaxOctaveShift, "%0.0f", false));
+		pGraphics->AttachControl(new IVNumberBoxControl(Tr2Rect, kOutputTrasDx, numberBoxHandler, "OCTAVE 2", numberBoxStyle, true, 0, -kMaxOctaveShift, kMaxOctaveShift, "%0.0f", false));
 
+		const float buttonGap = 6.f;
+		const float buttonWidth = (modeWidth - 2.f * buttonGap) / 3.f;
+		const float buttonY = transY + 4.f;
+		const float buttonHeight = 35.f;
+		IRECT sxButtonRect = IRECT::MakeXYWH(modeRect.L, buttonY, buttonWidth, buttonHeight);
+		IRECT autoButtonRect = IRECT::MakeXYWH(sxButtonRect.R + buttonGap, buttonY, buttonWidth, buttonHeight);
+		IRECT dxButtonRect = IRECT::MakeXYWH(autoButtonRect.R + buttonGap, buttonY, buttonWidth, buttonHeight);
 
-		// Bottoni SX, Auto, DX
-		float buttonsY = paddingH * 4 + rowH * 3 + rowH / 2 - buttonH / 2;
-
-		IRECT sxButtonRect = IRECT::MakeXYWH(ch1Rect.L, buttonsY, buttonW, buttonH);
-		IRECT autoButtonRect = IRECT::MakeXYWH(splRect.L, buttonsY, buttonW, buttonH);
-		IRECT dxButtonRect = IRECT::MakeXYWH(ch2Rect.L, buttonsY, buttonW, buttonH);
-
-		auto dxButton = new IVButtonControl(dxButtonRect, nullptr, "DX");
-		auto autoButton = new IVButtonControl(autoButtonRect, nullptr, "Mix");
-		auto sxButton = new IVButtonControl(sxButtonRect, nullptr, "SX");
+		auto dxButton = new IVButtonControl(dxButtonRect, nullptr, "DX", buttonStyle);
+		auto autoButton = new IVButtonControl(autoButtonRect, nullptr, "MIX", buttonStyle);
+		auto sxButton = new IVButtonControl(sxButtonRect, nullptr, "SX", buttonStyle);
 
 		autoButton->SetActionFunction([this, sxButton, dxButton](IControl* pCaller) {
-			GetParam(kButtonGroup)->SetNormalized(B_GROUP_AUTO);
+			GetParam(kButtonGroup)->SetNormalized(intellisplit::kChannelModeMix);
 			pCaller->SetValue(1);
 			sxButton->SetValue(0);
 			dxButton->SetValue(0);
@@ -160,7 +239,7 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 			dxButton->SetDirty(false);
 			});
 		dxButton->SetActionFunction([this, autoButton, sxButton](IControl* pCaller) {
-			GetParam(kButtonGroup)->SetNormalized(B_GROUP_DX);
+			GetParam(kButtonGroup)->SetNormalized(intellisplit::kChannelModeRight);
 			pCaller->SetValue(1);
 			autoButton->SetValue(0);
 			sxButton->SetValue(0);
@@ -168,7 +247,7 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 			sxButton->SetDirty(false);
 			});
 		sxButton->SetActionFunction([this, autoButton, dxButton](IControl* pCaller) {
-			GetParam(kButtonGroup)->SetNormalized(B_GROUP_SX);
+			GetParam(kButtonGroup)->SetNormalized(intellisplit::kChannelModeLeft);
 			pCaller->SetValue(1);
 			autoButton->SetValue(0);
 			dxButton->SetValue(0);
@@ -176,10 +255,10 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 			dxButton->SetDirty(false);
 			});
 
-		if (GetParam(kButtonGroup)->GetNormalized() == B_GROUP_AUTO) {
+		if (GetParam(kButtonGroup)->GetNormalized() == intellisplit::kChannelModeMix) {
 			autoButton->GetActionFunction()(autoButton);
 		}
-		else if (GetParam(kButtonGroup)->GetNormalized() == B_GROUP_SX) {
+		else if (GetParam(kButtonGroup)->GetNormalized() == intellisplit::kChannelModeLeft) {
 			sxButton->GetActionFunction()(sxButton);
 		}
 		else {
@@ -190,9 +269,16 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		pGraphics->AttachControl(autoButton);
 		pGraphics->AttachControl(dxButton);
 
-		float graphY = dxButtonRect.B + paddingH;
-		barGraphControl = new IBarGraphControl<N_KEY>(IRECT::MakeXYWH(bounds.L, graphY, bounds.W(), bounds.H() - graphY), keyboard);
-		pGraphics->AttachControl(barGraphControl, kBarGraphControl);
+		const float graphY = bounds.T + 245.f;
+		mBarGraphControl = new IBarGraphControl<intellisplit::kNumKeys>(
+			IRECT::MakeXYWH(bounds.L + margin, graphY, innerWidth, bounds.B - graphY - 10.f));
+		pGraphics->AttachControl(mBarGraphControl, kBarGraphControl);
+
+		UISnapshot initialSnapshot;
+		std::uint32_t snapshotSequence = 0;
+		if (!ReadUISnapshot(initialSnapshot, snapshotSequence) || snapshotSequence == 0)
+			initialSnapshot.markerPosition = static_cast<float>(GetParam(kSplit)->Value());
+		mBarGraphControl->SetSnapshot(initialSnapshot);
 
 		pGraphics->ForAllControlsFunc([this](IControl* pControl) {
 			int idx = pControl->GetParamIdx();
@@ -207,29 +293,40 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 }
 
 #if IPLUG_DSP
-void IntelliSplit::ProcessBlock(sample** inputs, sample** outputs, int nFrames)
+void IntelliSplit::ProcessBlock(sample**, sample**, int nFrames)
 {
-	int64_t blockEnd = mCurrentSample + nFrames;
+	ApplyPendingUICommands();
+
+	const std::int64_t blockEnd = mCurrentSample + nFrames;
+	bool publishUISnapshot = false;
 
 	if (mCurrentSample >= mNextEvolveSample)
 	{
-		Evolve();
-		mNextEvolveSample = mCurrentSample + static_cast<int64_t>(GetSampleRate() / PLUG_FPS);
+		const float pSmooth = Utils::ComputeSmoothingP(intellisplit::kUpdateIntervalMs, GetParam(kParamPSmooth)->Value());
+		mSplitAlgorithm->Evolve(pSmooth);
+		mNextEvolveSample = mCurrentSample + static_cast<std::int64_t>(GetSampleRate() / PLUG_FPS);
+		publishUISnapshot = true;
 	}
 
 	mCurrentSample = blockEnd;
 
-	if (!reset && noteOn.size() == 0 && delayTime <= blockEnd) {
-		splitMid = GetParam(kSplit)->Value();
-		SendControlValueFromDelegate(kBarGraphControl, splitMid);
-		reset = true;
+	if (!mSplitAlgorithm->IsJustReset() && !mSplitAlgorithm->HasHeldNotes() && mResetDeadlineSample <= blockEnd) {
+		const float splitPoint = GetParam(kSplit)->Value();
+		mSplitAlgorithm->Reset(splitPoint);
+		publishUISnapshot = true;
 	}
+
+	if (publishUISnapshot)
+		PublishUISnapshot();
 }
 
 void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 {
+	ApplyPendingUICommands();
+
 	const int msgType = msg.StatusMsg();
-	int note = msg.NoteNumber();
+	const int note = msg.NoteNumber();
+	const auto midiNote = static_cast<intellisplit::MidiNote>(note);
 
 	const int channel = msg.Channel();
 	const int velocity = msg.Velocity();
@@ -243,76 +340,101 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 	{
 	case IMidiMsg::kNoteOn:
 	{
-		noteOn.add(note);
-		channelNote[channel] = note;
-		noteOff.remove(note);
+		mChannelNoteByInputChannel[channel] = midiNote;
 
-		Evolve(note);
-		const int handOutR = ProcessingSplit(msg, keyboard);
+		const float pSmooth = Utils::ComputeSmoothingP(intellisplit::kUpdateIntervalMs, GetParam(kParamPSmooth)->Value());
+		const intellisplit::SplitParameters splitParameters{
+			static_cast<int>(GetParam(kParamRange)->Value()),
+			GetParam(kOutputMin)->Int(),
+			GetParam(kOutputMax)->Int()
+		};
+		const auto assignment = mSplitAlgorithm->NoteOn(midiNote, splitParameters, pSmooth);
+		PublishUISnapshot();
 		const int splitType = GetParam(kButtonGroup)->Value();
 
-		if (handOutR == 0) {
+		if (assignment == intellisplit::HandAssignment::Both)
+		{
 			IMidiMsg outMsgR, outMsgL;
 
 			if (splitType >= 0) {
-				outMsgR.MakeNoteOnMsg(computeTrans(note, GetParam(kOutputTrasDx)->Int()), velocity, msg.mOffset, outCh2);
-				right.push_back(note);
-				SendMidiMsg(outMsgR);
+				const int transposedNote = TransposeNoteByOctaves(note, GetParam(kOutputTrasDx)->Int());
+				if (transposedNote >= 0) {
+					outMsgR.MakeNoteOnMsg(transposedNote, velocity, msg.mOffset, outCh2);
+					mRightNotes.push_back(midiNote);
+					SendMidiMsg(outMsgR);
+				}
 			}
 
 			if (splitType <= 0) {
-				outMsgL.MakeNoteOnMsg(computeTrans(note, GetParam(kOutputTrasSx)->Int()), velocity, msg.mOffset, outCh1);
-				left.push_back(note);
-				SendMidiMsg(outMsgL);
+				const int transposedNote = TransposeNoteByOctaves(note, GetParam(kOutputTrasSx)->Int());
+				if (transposedNote >= 0) {
+					outMsgL.MakeNoteOnMsg(transposedNote, velocity, msg.mOffset, outCh1);
+					mLeftNotes.push_back(midiNote);
+					SendMidiMsg(outMsgL);
+				}
 			}
 		}
 		else {
-			const int noteTrans = handOutR < 0 ? computeTrans(note, GetParam(kOutputTrasSx)->Int()) : computeTrans(note, GetParam(kOutputTrasDx)->Int());
-			const int outCh = handOutR < 0 ? outCh1 : outCh2;
-			outMsg.MakeNoteOnMsg(noteTrans, velocity, msg.mOffset, outCh);
-			handOutR < 0 ? left.push_back(note) : right.push_back(note);
-			handOutR < 0 ? leftD.push_back(note) : rightD.push_back(note);
-			SendMidiMsg(outMsg);
+			const bool leftHand = assignment == intellisplit::HandAssignment::Left;
+			const int octaveShift = leftHand ? GetParam(kOutputTrasSx)->Int() : GetParam(kOutputTrasDx)->Int();
+			const int transposedNote = TransposeNoteByOctaves(note, octaveShift);
+			if (transposedNote >= 0) {
+				const int outCh = leftHand ? outCh1 : outCh2;
+				outMsg.MakeNoteOnMsg(transposedNote, velocity, msg.mOffset, outCh);
+				if (leftHand)
+					mLeftNotes.push_back(midiNote);
+				else
+					mRightNotes.push_back(midiNote);
+				SendMidiMsg(outMsg);
+			}
 		}
 		break;
 	}
 	case IMidiMsg::kNoteOff:
 	{
-		if (left.contains(note)) {
-			const int noteTransA = computeTrans(note, GetParam(kOutputTrasSx)->Int());
-			outMsg.MakeNoteOffMsg(noteTransA, msg.mOffset, outCh1);
-			SendMidiMsg(outMsg);
-			left.remove_value(note);
+		if (mLeftNotes.contains(midiNote))
+		{
+			const int noteTransA = TransposeNoteByOctaves(note, GetParam(kOutputTrasSx)->Int());
+			if (noteTransA >= 0)
+			{
+				outMsg.MakeNoteOffMsg(noteTransA, msg.mOffset, outCh1);
+				SendMidiMsg(outMsg);
+			}
+			mLeftNotes.remove_value(midiNote);
 		}
 
-		if (right.contains(note)) {
-			const int noteTransB = computeTrans(note, GetParam(kOutputTrasDx)->Int());
-			outMsg.MakeNoteOffMsg(noteTransB, msg.mOffset, outCh2);
-			SendMidiMsg(outMsg);
-			right.remove_value(note);
+		if (mRightNotes.contains(midiNote))
+		{
+			const int noteTransB = TransposeNoteByOctaves(note, GetParam(kOutputTrasDx)->Int());
+			if (noteTransB >= 0)
+			{
+				outMsg.MakeNoteOffMsg(noteTransB, msg.mOffset, outCh2);
+				SendMidiMsg(outMsg);
+			}
+			mRightNotes.remove_value(midiNote);
 		}
 
-		noteOff.add(note);
-		noteOn.remove(note);
+		mSplitAlgorithm->NoteOff(midiNote);
 
-		delayTime = mCurrentSample + static_cast<int>((GetParam(kTimeReset)->Value() / 1000.0) * GetSampleRate());
+		mResetDeadlineSample = mCurrentSample + static_cast<std::int64_t>((GetParam(kTimeReset)->Value() / 1000.0) * GetSampleRate());
 		break;
 	}
 
 	case IMidiMsg::kPolyAftertouch:
 	{
-		const int note = msg.NoteNumber();
 		const int pressure = msg.PolyAfterTouch();
-		const bool leftHand = left.contains(note);
+		const bool leftHand = mLeftNotes.contains(midiNote);
 
-		if (leftHand && right.contains(note)) {
+		if (leftHand && mRightNotes.contains(midiNote))
+		{
 			outMsg.MakePolyATMsg(note, pressure, msg.mOffset, outCh1);
 			SendMidiMsg(outMsg);
 			outMsg.MakePolyATMsg(note, pressure, msg.mOffset, outCh2);
 			SendMidiMsg(outMsg);
 		}
-		else {
-			outMsg.MakePolyATMsg(note, pressure, msg.mOffset, left.contains(note) ? outCh1 : outCh2);
+		else
+		{
+			outMsg.MakePolyATMsg(note, pressure, msg.mOffset, leftHand ? outCh1 : outCh2);
 			SendMidiMsg(outMsg);
 		}
 		break;
@@ -323,10 +445,11 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 		IMidiMsg::EControlChangeMsg cc = msg.ControlChangeIdx();
 		const double val = msg.ControlChange(cc);
 
-		if (fromUI && cc == IMidiMsg::EControlChangeMsg::kAllNotesOff) {
+		if (mAllNotesOffFromUI.load() && cc == IMidiMsg::EControlChangeMsg::kAllNotesOff)
+		{
 			outMsg.MakeControlChangeMsg(cc, val, channel, msg.mOffset);
 			SendMidiMsg(outMsg);
-			fromUI = false;
+			mAllNotesOffFromUI.store(false);
 			break;
 		}
 
@@ -342,15 +465,18 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 	{
 		const int bendVal = msg.PitchWheel();
 
-		if (channel == 0) {
+		if (channel == 0)
+		{
 			outMsg.MakePitchWheelMsg(bendVal, outCh1, msg.mOffset);
 			IMidiMsg outMsg2;
 			outMsg2.MakePitchWheelMsg(bendVal, outCh2, msg.mOffset);
 			SendMidiMsg(outMsg);
 			SendMidiMsg(outMsg2);
 		}
-		else {
-			outMsg.MakePitchWheelMsg(bendVal, left.contains(channelNote[channel]) ? outCh1 : outCh2, msg.mOffset);
+		else
+		{
+			const std::uint8_t noteOnChannel = mChannelNoteByInputChannel[channel];
+			outMsg.MakePitchWheelMsg(bendVal, mLeftNotes.contains(noteOnChannel) ? outCh1 : outCh2, msg.mOffset);
 			SendMidiMsg(outMsg);
 		}
 		break;
@@ -381,132 +507,105 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 	}
 }
 
-float IntelliSplit::computeSplit(const std::array<float, N_KEY>& keyboard, bool fromLeft) {
-	const float* ptr = fromLeft ? keyboard.data() : keyboard.data() + N_KEY - 1;
-	const float* end = fromLeft ? keyboard.data() + N_KEY : keyboard.data() - 1;
-	const int step = fromLeft ? 1 : -1;
+void IntelliSplit::OnParamChange(int paramIdx, EParamSource source, int sampleOffset)
+{
+	if (paramIdx == kSplit)
+		mCancelResetRequested.store(true, std::memory_order_release);
 
-	float weightedSum = 0.0f;
-	float weightTotal = 0.0f;
-	int borderKey = fromLeft ? N_KEY : 0;
-
-	for (int i = 0; ptr != end; ++i, ptr += step) {
-		const float val = *ptr;
-
-		if (val != 0) {
-			const int key = fromLeft ? i : N_KEY - 1 - i;
-
-			weightedSum += val * key;
-			weightTotal += val;
-
-			if (val == MAXF) {
-				borderKey = key;
-				break;
-			}
-		}
-	}
-
-	int handRange = GetParam(kParamRange)->Value() + (step == 1 ? 1 : 0);
-
-	if (weightTotal > 0.1f) {
-		return borderKey + step * (handRange - std::abs((weightedSum / weightTotal) - borderKey));
-	}
-	else {
-		return borderKey + step * handRange;
-	}
+	Plugin::OnParamChange(paramIdx, source, sampleOffset);
 }
 
-int IntelliSplit::ProcessingSplit(const IMidiMsg& msg, const std::array<float, N_KEY>& keyboard, bool noteEvent) {
-	lSplit = computeSplit(keyboard, true);
-	rSplit = computeSplit(keyboard, false);
-	int note = msg.NoteNumber();
-	bool doubleNote = false;
+void IntelliSplit::PublishUISnapshot()
+{
+	// Odd sequence values mark a write in progress so the UI can discard partial snapshots.
+	mUISnapshotSequence.fetch_add(1, std::memory_order_acq_rel);
 
-	if (note >= splitMid) {
-		splitMid = rSplit;
-	}
-	else if (note <= splitMid) {
-		splitMid = lSplit;
-	}
-	
-	if (!reset) {
-		int krange = GetParam(kParamRange)->Value();
-		if (rSplit - lSplit >= 0)
-			splitMid = lSplit + (rSplit - lSplit) / 2;
-		else if (rSplit - lSplit > -krange &&
-			((rightD.size() > 0 && note >= (rightD.max().value() - krange)) && (leftD.size() > 0 && note <= (leftD.min().value() + krange)))) {
-			splitMid = note + 1;
-			doubleNote = true;
-		}
-	}
+	const auto& activity = mSplitAlgorithm->GetActivity();
+	for (std::size_t i = 0; i < activity.size(); ++i)
+		mUISnapshotActivity[i].store(activity[i], std::memory_order_relaxed);
 
-	if (leftD.size() > 0) {
-		auto maxL = leftD.max();
-		if (maxL.value() > splitMid)
-			splitMid = maxL.value();
-	}
-
-	if (rightD.size() > 0) {
-		auto minR = rightD.min();
-		if (minR.value() < splitMid)
-			splitMid = minR.value();
-	}
-
-	if (splitMid < GetParam(kOutputMin)->Int()) {
-		splitMid = GetParam(kOutputMin)->Int();
-	}
-	else if (splitMid > GetParam(kOutputMax)->Int()) {
-		splitMid = GetParam(kOutputMax)->Int();
-	}
-
-	reset = false;
-	lastLeftPlay = note < splitMid;
-	SendControlValueFromDelegate(kBarGraphControl, splitMid);
-
-	if (doubleNote)
-		return 0;
-
-	return lastLeftPlay ? -1 : 1;
+	mUISnapshotSplitPoint.store(mSplitAlgorithm->SplitPoint(), std::memory_order_relaxed);
+	mUISnapshotSequence.fetch_add(1, std::memory_order_release);
 }
 
+bool IntelliSplit::ReadUISnapshot(UISnapshot& snapshot, std::uint32_t& sequence) const
+{
+	const std::uint32_t before = mUISnapshotSequence.load(std::memory_order_acquire);
+	if (before & 1u)
+		return false;
 
-void IntelliSplit::Evolve(int note) {
-	std::lock_guard<std::mutex> lock(mMutex);
-	const float pSmooth = Utils::ComputeSmoothingP(UPDATE_FREQ, GetParam(kParamPSmooth)->Value());
-	EvolveKeyboard(pSmooth, note);
+	for (std::size_t i = 0; i < snapshot.levels.size(); ++i)
+		snapshot.levels[i] = mUISnapshotActivity[i].load(std::memory_order_relaxed);
+
+	snapshot.markerPosition = mUISnapshotSplitPoint.load(std::memory_order_relaxed);
+	std::atomic_thread_fence(std::memory_order_acquire);
+
+	const std::uint32_t after = mUISnapshotSequence.load(std::memory_order_acquire);
+	if (before != after || (after & 1u))
+		return false;
+
+	sequence = after;
+	return true;
+}
+
+void IntelliSplit::ApplyPendingUICommands()
+{
+	if (mCancelResetRequested.exchange(false, std::memory_order_acq_rel))
+		mSplitAlgorithm->CancelReset();
 }
 
 void IntelliSplit::OnUIOpen()
 {
-	if (!mRunning)
-	{
-		mRunning = true;
-
-		mWorkerThread = std::thread([this]() {
-			while (mRunning)
-			{
-				if (barGraphControl)
-					barGraphControl->SetDirty();
-
-				std::this_thread::sleep_for(std::chrono::milliseconds(UPDATE_FREQ));
-			}
-			});
-	}
+	mNeedsUISnapshot = true;
+	Plugin::OnUIOpen();
 }
 
-int IntelliSplit::computeTrans(int note, int param) {
-	note += param;
+int IntelliSplit::TransposeNoteByOctaves(int note, int octaves) const
+{
+	note += octaves * 12;
 
-	// Evita di uscire dal range MIDI 0127
-	if (note > 127 || note < 0) return -1;
+	if (note < 0 || note >= intellisplit::kNumKeys)
+		return -1;
 
 	return note;
 }
 
+void IntelliSplit::SendAllNotesOffFromUI(int channel)
+{
+	IMidiMsg msg;
+	mAllNotesOffFromUI.store(true);
+	msg.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, channel);
+	SendMidiMsgFromUI(msg);
+	DBGMSG("kAllNotesOff=%d\n", channel);
+}
+
 void IntelliSplit::OnUIClose()
 {
-	mRunning = false;
-	if (mWorkerThread.joinable())
-		mWorkerThread.join();
+	mBarGraphControl = nullptr;
+	mNeedsUISnapshot = false;
+	Plugin::OnUIClose();
+}
+
+void IntelliSplit::OnIdle()
+{
+	UISnapshot snapshot;
+	std::uint32_t sequence = 0;
+	if (!ReadUISnapshot(snapshot, sequence))
+		return;
+
+	if (sequence == 0)
+		snapshot.markerPosition = static_cast<float>(GetParam(kSplit)->Value());
+
+	if (!mNeedsUISnapshot && sequence == mLastUISnapshotSequence)
+		return;
+
+	SendControlMsgFromDelegate(
+		kBarGraphControl,
+		IBarGraphControl<intellisplit::kNumKeys>::kSnapshotMessageTag,
+		static_cast<int>(sizeof(snapshot)),
+		&snapshot);
+
+	mLastUISnapshotSequence = sequence;
+	mNeedsUISnapshot = false;
 }
 #endif

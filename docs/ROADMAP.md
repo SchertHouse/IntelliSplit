@@ -2,6 +2,7 @@
 
 ## Stato attuale
 - Implementato: shell iPlug2 del plug-in, GUI, euristica della divisione dinamica, routing sinistra/destra, transposizione, canali, reset e grafico dell'attività.
+- Implementato: interfaccia `ISplitAlgorithm`, estrazione di `DynamicSplitAlgorithm` e test unitari indipendenti dell'euristica.
 - Documentato: architettura statica e rischi tecnici.
 - Non verificato: comportamento reale nell'host, build Debug Windows, routing in Cantabile 4, build macOS e caricamento AU.
 
@@ -12,20 +13,20 @@
 4. Rifiutare le note MIDI trasposte fuori dall'intervallo 0-127.
 5. Aggiungere uno stato esplicito di routing `sinistra/destra` che conservi i conteggi delle duplicazioni.
 6. Aggiungere la validazione Min <= Max.
-7. Proteggere il caso Smooth=0.
 
 ## Priorità 2: Verificabilità
-1. Estrarre il calcolo della divisione e la gestione dello stato MIDI da iPlug2 in un motore indipendente dalla piattaforma.
-2. Aggiungere test unitari deterministici per formule della divisione e ciclo di vita delle note.
+1. Aggiungere strategie alternative implementando `ISplitAlgorithm` e definire una futura modalità di selezione.
+2. Ampliare i test unitari deterministici per il comportamento di decadimento e i casi limite delle note.
 3. Aggiungere test di integrazione dell'host o sequenze MIDI controllate.
 4. Aggiungere casi di test per note bloccate e cambi di canale.
 
 ## Priorità 3: Tempo reale e concorrenza
-1. Rimuovere mutex non necessari dal codice già monothread.
-2. Sostituire i dati condivisi bloccati tra UI e DSP con snapshot espliciti compatibili con iPlug2/UI.
-3. Rimuovere, ove possibile, allocazioni dinamiche dai percorsi critici di elaborazione delle note.
-4. Sostituire o limitare il worker thread della UI.
-5. Definire la proprietà DSP/UI di `keyboard`, vettori e stato della divisione.
+1. Rimuovere o ridurre i mutex usati nei percorsi MIDI realtime.
+2. Rimuovere, ove possibile, allocazioni dinamiche dai percorsi critici di elaborazione delle note.
+3. Valutare la semantica temporale del flag globale All Notes Off dalla UI.
+4. Verificare su host che snapshot e richieste di reset restino corretti sotto automazione e carico MIDI.
+
+Completato nel codice UI: rimosso il worker di polling, il grafico riceve copie tramite snapshot atomici e `OnIdle`, le richieste di reset sono trasferite al DSP e i range dei controlli Min/Max/trasposizione corrispondono ai parametri.
 
 ## Priorità 4: Algoritmo
 1. Definire e testare gli invarianti di Min/Max/Range.
@@ -35,10 +36,9 @@
 5. Valutare uno smoothing di `splitMid` invece di assegnazioni forzate e improvvise.
 
 ## Priorità 5: UI
-1. Allineare intervalli ed etichette dei parametri di trasposizione.
-2. Aggiungere un'indicazione per Min/Max non valido.
-3. Chiarire le unità di Reset e le modalità di priorità.
-4. Migliorare la visualizzazione della divisione e dello stato delle mani.
+1. Aggiungere un'indicazione per Min/Max non valido.
+2. Chiarire le unità di Reset e le modalità di priorità.
+3. Migliorare la visualizzazione della divisione e dello stato delle mani.
 
 ## Priorità 6: macOS
 1. Compilare VST3 e AU su un Mac reale.
@@ -47,9 +47,9 @@
 4. Risolvere esclusivamente gli errori di build/link riproducibili.
 
 ## Attività rinviate
-- Nessuna implementazione sorgente in questa fase.
-- Nessuna build o test dell'host in questa fase.
-- Il lavoro macOS resta bloccato finché non è disponibile un Mac reale o un ambiente equivalente.
+- Nessuna strategia alternativa o selezione algoritmo nella UI.
+- Nessun test nell'host in questa fase.
+- La nuova sincronizzazione UI non è ancora stata verificata in host macOS; serve una build e una prova AU/VST3 su Mac.
 
 ## Mantenimento della documentazione
 Ogni modifica al comportamento, alle API, ai parametri, al build o alla compatibilità deve aggiornare i documenti italiani pertinenti nella stessa modifica. Le funzionalità devono essere indicate come complete solo dopo una verifica reale o una suite automatizzata pertinente.

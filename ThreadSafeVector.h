@@ -1,9 +1,10 @@
 ﻿#pragma once
-#include <vector>
-#include <mutex>
+
 #include <algorithm>
+#include <cstddef>
+#include <mutex>
 #include <optional>
-#include <stdexcept>
+#include <vector>
 
 template<typename T>
 class ThreadSafeVector {
@@ -13,7 +14,7 @@ public:
         vec_.push_back(item);
     }
 
-    std::vector<T> snapshot() {
+    std::vector<T> snapshot() const {
         std::lock_guard<std::mutex> lock(mutex_);
         return vec_;
     }
@@ -38,7 +39,7 @@ public:
         return std::find(vec_.begin(), vec_.end(), value) != vec_.end();
     }
 
-    size_t size() const {
+    std::size_t size() const {
         std::lock_guard<std::mutex> lock(mutex_);
         return vec_.size();
     }

@@ -29,8 +29,8 @@ La velocity zero non viene interpretata come Note Off. Viene elaborata come Note
 **BUG-003: Routing della Off modificabile**
 Canale e transposizione della Off sono ricalcolati dai parametri correnti, non memorizzati nell'evento On corrispondente. Cambiare canale o transposizione può quindi far usare alla Note Off un routing diverso dalla Note On.
 
-**BUG-004: Nota trasposta fuori intervallo**
-`computeTrans` restituisce `-1` per un risultato fuori da 0-127. Il chiamante non rifiuta sempre `-1` prima di costruire il messaggio MIDI.
+**Note trasposte fuori intervallo**
+Lo spostamento d'ottava può produrre una nota fuori da 0-127. In questo caso il messaggio Note On/Off non viene inviato.
 
 **BUG-005: Poly Aftertouch senza transposizione**
 Poly Aftertouch viene instradato in base alla mano, ma usa il numero della nota originale senza applicare la transposizione configurata.

@@ -9,7 +9,7 @@
 template<typename T, T Min, T Max>
 class SmallSet {
     static_assert(std::is_integral_v<T>, "SmallSet requires integral type");
-    static constexpr size_t Range = static_cast<size_t>(Max - Min + 1);
+    static constexpr std::size_t Range = static_cast<std::size_t>(Max - Min + 1);
 
 public:
     using value_type = T;
@@ -17,7 +17,7 @@ public:
 
     void add(T value) {
         std::lock_guard<std::mutex> lock(dataMutex);
-        size_t idx = index(value);
+        std::size_t idx = index(value);
         if (!presence[idx]) {
             presence.set(idx);
             positions[idx] = elements.size();
@@ -28,12 +28,12 @@ public:
     auto remove(T value, bool mutex = true) {
         if(mutex)
             std::lock_guard<std::mutex> lock(dataMutex);
-        size_t idx = index(value);
+        std::size_t idx = index(value);
         if (!presence[idx]) return elements.end();
 
         presence.reset(idx);
 
-        size_t pos = positions[idx];
+        std::size_t pos = positions[idx];
         T last = elements.back();
 
         if (value != last) {
@@ -55,7 +55,7 @@ public:
         return presence[index(value)];
     }
 
-    size_t size() const {
+    std::size_t size() const {
         return elements.size();
     }
 
@@ -72,7 +72,7 @@ public:
     template<typename Predicate, typename ModifyFunc>
     void remove_if_modify(Predicate pred, ModifyFunc modify) {
         std::lock_guard<std::mutex> lock(dataMutex);
-        for (size_t i = 0; i < elements.size(); ) {
+        for (std::size_t i = 0; i < elements.size(); ) {
             T val = elements[i];
             if (pred(val)) {
                 modify(val);
@@ -91,11 +91,11 @@ public:
     auto end()   const { return elements.end(); }
 
 private:
-    static constexpr size_t index(T value) {
-        return static_cast<size_t>(value - Min);
+    static constexpr std::size_t index(T value) {
+        return static_cast<std::size_t>(value - Min);
     }
 
     std::bitset<Range> presence;
     std::vector<T> elements;
-    std::array<size_t, Range> positions{};
+    std::array<std::size_t, Range> positions{};
 };

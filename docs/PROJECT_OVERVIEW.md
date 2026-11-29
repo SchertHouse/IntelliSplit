@@ -17,7 +17,7 @@ Il repository implementa una divisione dinamica anziché una divisione fissa. Ma
 ## iPlug2
 Il repository non include iPlug2. La configurazione di build prevede una copia adiacente di `iPlug2` tramite `$(IPLUG2_ROOT)`/`../../iPlug2`.
 
-I workflow di build Windows e macOS fissano la revisione iPlug2 `61c042e936d832b6c7d93c5dd8b1e09cf2518bb9`. Questa è la revisione del framework usata nelle build descritte dal repository; il sorgente iPlug2 installato è esterno al repository.
+I workflow di build Windows e macOS fissano la revisione iPlug2 `bae0ef8dae862d181e19abfbe38fcab24e36db8e` (2026-11-29). Questa è la revisione del framework usata nelle build descritte dal repository; il sorgente iPlug2 installato è esterno al repository.
 
 ## Formati
 I target presenti nel repository includono:
@@ -29,11 +29,12 @@ I target presenti nel repository includono:
 AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verificato separatamente.
 
 ## Struttura delle cartelle
-- `IntelliSplit.cpp`: costruttore del plug-in, disposizione UI, callback DSP, routing MIDI e algoritmo della divisione.
-- `IntelliSplit.h`: stato del plug-in, ID dei parametri e decadimento integrato della tastiera.
+- `IntelliSplit.cpp`: costruttore del plug-in, disposizione UI, callback DSP e routing MIDI.
+- `IntelliSplit.h`: stato del plug-in e ID dei parametri.
+- `SplitAlgorithm.h/.cpp`: interfaccia dell'algoritmo e implementazione corrente indipendente da iPlug2.
+- `tests/SplitAlgorithmTests.cpp`: test standalone dell'algoritmo.
 - `IBarGraphControl.h`: controllo personalizzato per visualizzare attività e divisione.
-- `SmallSet.h`: set basato su bitset per tenere traccia delle Note On/Off.
-- `ThreadSafeVector.h`: archivio protetto da mutex delle note assegnate alle mani.
+- `ThreadSafeVector.h`: archivio protetto da mutex delle note instradate alle mani.
 - `Utils.h`: funzioni di smoothing e tempo.
 - `config.h`: metadati iPlug2 del plug-in e costanti di rendering/UI.
 - `projects/`: progetti Visual Studio e Xcode.
@@ -44,9 +45,9 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 - `docs/`: documentazione tecnica e documenti di analisi.
 
 ## Componenti principali
-- `IntelliSplit`: proprietario iPlug2 di UI, parametri, DSP e MIDI.
-- `SmallSet<uint8_t,0,128>`: tiene traccia dei set di Note On/Off.
-- `ThreadSafeVector<uint8_t>`: tiene traccia delle note assegnate a sinistra/destra e dello stato delle duplicazioni.
+- `IntelliSplit`: proprietario iPlug2 di UI, parametri e routing MIDI; inoltra le note all'algoritmo.
+- `ISplitAlgorithm` / `DynamicSplitAlgorithm`: API sostituibile e strategia dinamica attualmente selezionata dal codice.
+- `ThreadSafeVector<uint8_t>`: tiene traccia delle note assegnate a sinistra/destra per il routing.
 - `IBarGraphControl<N_KEY>`: mostra l'attività della tastiera e il marcatore della divisione.
 - `Utils`: calcola un decadimento di tipo esponenziale.
 
