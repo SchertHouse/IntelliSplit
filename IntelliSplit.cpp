@@ -67,7 +67,7 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 	for (auto& level : mUISnapshotActivity)
 		level.store(0.0f, std::memory_order_relaxed);
 
-	GetParam(kParamPSmooth)->InitDouble("Smooth", 500., 0., 10000., 1., "ms");
+	GetParam(kParamPSmooth)->InitDouble("Decay Time", 500., 0., 10000., 1., "ms");
 	GetParam(kTimeReset)->InitDouble("Reset", 3000., 0., 10000., 1., "ms");
 
 	GetParam(kOutputChannelSx)->InitInt("Out Channel 1", intellisplit::kInitialLeftChannel, 1, intellisplit::kNumChannels);
@@ -83,7 +83,7 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 
 	GetParam(kButtonGroup)->InitInt("Channel Mode", 0, -1, 1);
 
-	GetParam(kParamRange)->InitDouble("Range", intellisplit::kHandRange, 0., 24., 1., "");
+	GetParam(kParamRange)->InitDouble("Hand Reach (ST)", intellisplit::kHandRange, 0., 24., 1., "");
 
 #if IPLUG_DSP
 	SetTailSize(4410000);
@@ -110,6 +110,8 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		const IColor shadowColor(60, 0, 0, 0);
 		const IColor secondaryColor(255, 64, 164, 151);
 		const IColor tertiaryColor(255, 195, 205, 209);
+		const IColor pointerColor(255, 232, 224, 199);
+		const IColor knobTrackColor(255, 255, 175, 70);
 		const IText labelText(12.f, IColor(255, 163, 173, 179), nullptr, EAlign::Center, EVAlign::Middle);
 		const IText valueText(13.f, IColor(255, 232, 236, 238), nullptr, EAlign::Center, EVAlign::Middle);
 		const IText numberValueText(16.f, IColor(255, 242, 245, 246), nullptr, EAlign::Center, EVAlign::Middle);
@@ -129,6 +131,9 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 			.WithRoundness(0.16f)
 			.WithFrameThickness(1.f)
 			.WithDrawShadows(false);
+		const IVStyle knobStyle = hardwareStyle
+			.WithColor(kFR, pointerColor)
+			.WithColor(kX1, knobTrackColor);
 		const IVStyle numberBoxStyle = hardwareStyle.WithValueText(numberValueText);
 		const IVStyle buttonStyle = hardwareStyle
 			.WithColor(kPR, IColor(255, 156, 71, 20))
@@ -136,34 +141,41 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 
 		const float margin = 12.f;
 		const float innerWidth = bounds.W() - 2.f * margin;
-		const float topGap = 6.f;
-		const float topCellWidth = (innerWidth - 4.f * topGap) / 5.f;
+		const float topGap = 4.f;
 		const float topRowY = bounds.T + 44.f;
 		const float knobHeight = 62.f;
 		const float numberHeight = 50.f;
 
-		auto topCell = [&](int index) {
-			return IRECT::MakeXYWH(bounds.L + margin + index * (topCellWidth + topGap),
-				topRowY, topCellWidth, knobHeight);
-		};
-
-		const IRECT minRect = IRECT::MakeXYWH(topCell(0).L, topRowY + 6.f, topCellWidth, numberHeight);
-		const IRECT smoothRect = topCell(1);
-		const IRECT rangeRect = topCell(2);
-		const IRECT resetRect = topCell(3);
-		const IRECT maxRect = IRECT::MakeXYWH(topCell(4).L, topRowY + 6.f, topCellWidth, numberHeight);
+		float controlX = bounds.L + margin;
+		const float minMaxWidth = 56.f;
+		const IRECT minRect = IRECT::MakeXYWH(controlX, topRowY + 6.f, minMaxWidth, numberHeight);
+		controlX = minRect.R + topGap;
+		const IRECT smoothRect = IRECT::MakeXYWH(controlX, topRowY, 72.f, knobHeight);
+		controlX = smoothRect.R + topGap;
+		const IRECT rangeRect = IRECT::MakeXYWH(controlX, topRowY, 104.f, knobHeight);
+		controlX = rangeRect.R + topGap;
+		const IRECT resetRect = IRECT::MakeXYWH(controlX, topRowY, 56.f, knobHeight);
+		controlX = resetRect.R + topGap;
+		const IRECT maxRect = IRECT::MakeXYWH(controlX, topRowY + 6.f, minMaxWidth, numberHeight);
 
 		pGraphics->AttachControl(new IVNumberBoxControl(minRect, kOutputMin, nullptr, "MIN", numberBoxStyle, true, intellisplit::kDefaultMinimumNote, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
-		pGraphics->AttachControl(new IVKnobControl(smoothRect, kParamPSmooth, "SMOOTH", hardwareStyle));
-		pGraphics->AttachControl(new IVKnobControl(rangeRect, kParamRange, "RANGE", hardwareStyle));
-		pGraphics->AttachControl(new IVKnobControl(resetRect, kTimeReset, "RESET", hardwareStyle));
+		auto decayTimeKnob = new IVKnobControl(smoothRect, kParamPSmooth, "DECAY TIME", knobStyle);
+		decayTimeKnob->SetPointerThickness(3.5f);
+		pGraphics->AttachControl(decayTimeKnob);
+		auto handReachKnob = new IVKnobControl(rangeRect, kParamRange, "HAND REACH (ST)", knobStyle);
+		handReachKnob->SetPointerThickness(3.5f);
+		pGraphics->AttachControl(handReachKnob);
+		auto resetKnob = new IVKnobControl(resetRect, kTimeReset, "RESET", knobStyle);
+		resetKnob->SetPointerThickness(3.5f);
+		pGraphics->AttachControl(resetKnob);
 		pGraphics->AttachControl(new IVNumberBoxControl(maxRect, kOutputMax, nullptr, "MAX", numberBoxStyle, true, intellisplit::kDefaultMaximumNote, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
 
 		const float channelY = bounds.T + 116.f;
 		const float channelGap = 8.f;
-		const float channelWidth = (innerWidth - 2.f * channelGap) / 3.f;
+		const float splitPositionWidth = 152.f;
+		const float channelWidth = (innerWidth - splitPositionWidth - 2.f * channelGap) / 2.f;
 		IRECT ch1Rect = IRECT::MakeXYWH(bounds.L + margin, channelY, channelWidth, 47.f);
-		IRECT splRect = IRECT::MakeXYWH(ch1Rect.R + channelGap, channelY, channelWidth, 47.f);
+		IRECT splRect = IRECT::MakeXYWH(ch1Rect.R + channelGap, channelY, splitPositionWidth, 47.f);
 		IRECT ch2Rect = IRECT::MakeXYWH(splRect.R + channelGap, channelY, channelWidth, 47.f);
 
 		mOldLeftChannel = GetParam(kOutputChannelSx)->Int() - 1;
@@ -203,9 +215,9 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 					SendAllNotesOffFromUI(channel);
 				}
 			};
-		pGraphics->AttachControl(new IVNumberBoxControl(ch1Rect, kOutputChannelSx, numberBoxHandler, "OUT 1 CH", numberBoxStyle, true, 1, 1, intellisplit::kNumChannels, "%0.0f", false));
-		pGraphics->AttachControl(new IVNumberBoxControl(splRect, kSplit, numberBoxHandler, "SPLIT NOTE", numberBoxStyle, true, intellisplit::kDefaultSplit, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
-		pGraphics->AttachControl(new IVNumberBoxControl(ch2Rect, kOutputChannelDx, numberBoxHandler, "OUT 2 CH", numberBoxStyle, true, 2, 1, intellisplit::kNumChannels, "%0.0f", false));
+		pGraphics->AttachControl(new IVNumberBoxControl(ch1Rect, kOutputChannelSx, numberBoxHandler, "LEFT HAND CH", numberBoxStyle, true, 1, 1, intellisplit::kNumChannels, "%0.0f", false));
+		pGraphics->AttachControl(new IVNumberBoxControl(splRect, kSplit, numberBoxHandler, "INITIAL SPLIT POSITION", numberBoxStyle, true, intellisplit::kDefaultSplit, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
+		pGraphics->AttachControl(new IVNumberBoxControl(ch2Rect, kOutputChannelDx, numberBoxHandler, "RIGHT HAND CH", numberBoxStyle, true, 2, 1, intellisplit::kNumChannels, "%0.0f", false));
 
 		const float transY = bounds.T + 174.f;
 		const float transWidth = 78.f;

@@ -2,23 +2,23 @@
 
 | Parametro | UI | Intervallo/predefinito iPlug2 | Uso |
 |---|---|---|---|
-| kParamPSmooth | Manopola Smooth | 0-10000 ms, 500 ms | Tempo di decadimento per singola nota |
-| kParamRange | Manopola Range | 0-24, 12 | Intervallo del candidato della divisione |
+| kParamPSmooth | Manopola DECAY TIME | 0-10000 ms, 500 ms | Tempo di decadimento dell'attività |
+| kParamRange | Manopola HAND REACH (ST) | 0-24 semitoni, 12 | Ampiezza di ricerca del confine di assegnazione |
 | kOutputMin | Casella Min | 0-127, 24 | Limite minimo della divisione |
 | kOutputMax | Casella Max | 0-127, 108 | Limite massimo della divisione |
-| kSplit | Casella Init.Split | 0-127, 63 | Divisione iniziale e post-reset |
+| kSplit | Casella INITIAL SPLIT POSITION | 0-127, 63 | Divisione iniziale e post-reset |
 | kTimeReset | Manopola Reset | 0-10000 ms, 3000 ms | Ritardo di inattività prima del reset |
-| kOutputChannelSx | Casella Canale sinistro | 1-16, 1 | Canale MIDI sinistro |
-| kOutputChannelDx | Casella Canale destro | 1-16, 2 | Canale MIDI destro |
+| kOutputChannelSx | Casella LEFT HAND CH | 1-16, 1 | Canale MIDI sinistro |
+| kOutputChannelDx | Casella RIGHT HAND CH | 1-16, 2 | Canale MIDI destro |
 | kOutputTrasSx | Casella Octave 1 | -10..10, 0 | Spostamento d'ottava della mano sinistra |
 | kOutputTrasDx | Casella Octave 2 | -10..10, 0 | Spostamento d'ottava della mano destra |
 | kButtonGroup | Pulsanti SX/Mix/DX | interno -1..1, normalizzato 0..1 | Priorità del routing |
 
-## Smooth
-Registrato in millisecondi ed controllato visivamente da `IVKnobControl`.
+## Decay Time
+Registrato in millisecondi e controllato visivamente da `IVKnobControl`; determina il decadimento dell'attività delle note rilasciate.
 
-## Range
-Registrato con un limite superiore di 24 unità di semitoni e utilizzato nei calcoli dei candidati e delle sovrapposizioni.
+## Hand Reach (ST)
+Registrato in semitoni con un limite superiore di 24; utilizzato nei calcoli dei confini candidati e delle sovrapposizioni tra le mani.
 
 ## Min/Max
 Sono due caselle indipendenti. Nessuna validazione impedisce visivamente `Min > Max`.
