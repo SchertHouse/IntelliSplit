@@ -315,7 +315,11 @@ void IntelliSplit::ProcessBlock(sample**, sample**, int nFrames)
 	if (mCurrentSample >= mNextEvolveSample)
 	{
 		const float pSmooth = Utils::ComputeSmoothingP(intellisplit::kUpdateIntervalMs, GetParam(kParamPSmooth)->Value());
-		mSplitAlgorithm->Evolve(pSmooth);
+		intellisplit::SplitParameters splitParameters;
+		splitParameters.range = static_cast<int>(GetParam(kParamRange)->Value());
+		splitParameters.minimumNote = GetParam(kOutputMin)->Int();
+		splitParameters.maximumNote = GetParam(kOutputMax)->Int();
+		mSplitAlgorithm->Evolve(pSmooth, splitParameters);
 		mNextEvolveSample = mCurrentSample + static_cast<std::int64_t>(GetSampleRate() / PLUG_FPS);
 		publishUISnapshot = true;
 	}
@@ -355,11 +359,10 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 		mChannelNoteByInputChannel[channel] = midiNote;
 
 		const float pSmooth = Utils::ComputeSmoothingP(intellisplit::kUpdateIntervalMs, GetParam(kParamPSmooth)->Value());
-		const intellisplit::SplitParameters splitParameters{
-			static_cast<int>(GetParam(kParamRange)->Value()),
-			GetParam(kOutputMin)->Int(),
-			GetParam(kOutputMax)->Int()
-		};
+		intellisplit::SplitParameters splitParameters;
+		splitParameters.range = static_cast<int>(GetParam(kParamRange)->Value());
+		splitParameters.minimumNote = GetParam(kOutputMin)->Int();
+		splitParameters.maximumNote = GetParam(kOutputMax)->Int();
 		const auto assignment = mSplitAlgorithm->NoteOn(midiNote, splitParameters, pSmooth);
 		PublishUISnapshot();
 		const int splitType = GetParam(kButtonGroup)->Value();

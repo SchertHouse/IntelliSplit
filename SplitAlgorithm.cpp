@@ -11,7 +11,7 @@ HandAssignment DynamicSplitAlgorithm::NoteOn(MidiNote note, const SplitParameter
 {
   mHeldNotes[note] = true;
   mReleasedNotes[note] = false;
-  EvolveActivity(smoothingP, note);
+  EvolveActivity(smoothingP, parameters, note);
   return ProcessNoteOn(note, parameters);
 }
 
@@ -21,9 +21,9 @@ void DynamicSplitAlgorithm::NoteOff(MidiNote note)
   mReleasedNotes[note] = true;
 }
 
-void DynamicSplitAlgorithm::Evolve(float smoothingP)
+void DynamicSplitAlgorithm::Evolve(float smoothingP, const SplitParameters& parameters)
 {
-  EvolveActivity(smoothingP);
+  EvolveActivity(smoothingP, parameters);
 }
 
 void DynamicSplitAlgorithm::Reset(float splitPoint)
@@ -62,7 +62,7 @@ const std::array<float, kMidiNoteCount>& DynamicSplitAlgorithm::GetActivity() co
   return mActivity;
 }
 
-float DynamicSplitAlgorithm::ComputeCandidateSplit(int range, bool fromLeft) const
+float DynamicSplitAlgorithm::ComputeCandidateSplit(const SplitParameters& parameters, bool fromLeft) const
 {
   const int step = fromLeft ? 1 : -1;
   float weightedSum = 0.0f;
@@ -87,9 +87,9 @@ float DynamicSplitAlgorithm::ComputeCandidateSplit(int range, bool fromLeft) con
     }
   }
 
-  const int handRange = range + (fromLeft ? 1 : 0);
+  const int handRange = parameters.range + (fromLeft ? 1 : 0);
 
-  if (weightTotal > 0.1f)
+  if (weightTotal > parameters.threshold)
   {
     return static_cast<float>(borderKey) + step * (handRange - std::abs((weightedSum / weightTotal) - borderKey));
   }
@@ -99,14 +99,14 @@ float DynamicSplitAlgorithm::ComputeCandidateSplit(int range, bool fromLeft) con
 
 HandAssignment DynamicSplitAlgorithm::ProcessNoteOn(MidiNote note, const SplitParameters& parameters)
 {
-  const float leftSplit = ComputeCandidateSplit(parameters.range, true);
-  const float rightSplit = ComputeCandidateSplit(parameters.range, false);
+  const float leftSplit = ComputeCandidateSplit(parameters, true);
+  const float rightSplit = ComputeCandidateSplit(parameters, false);
   const int noteNumber = static_cast<int>(note);
   bool doubleNote = false;
 
   if (noteNumber >= mSplitPoint)
     mSplitPoint = rightSplit;
-  else if (noteNumber <= mSplitPoint)
+  else if (noteNumber < mSplitPoint)
     mSplitPoint = leftSplit;
 
   if (!mJustReset)
@@ -152,7 +152,7 @@ HandAssignment DynamicSplitAlgorithm::ProcessNoteOn(MidiNote note, const SplitPa
   return HandAssignment::Right;
 }
 
-void DynamicSplitAlgorithm::EvolveActivity(float smoothingP, int note)
+void DynamicSplitAlgorithm::EvolveActivity(float smoothingP, const SplitParameters& parameters, int note)
 {
   if (note >= 0)
     mActivity[static_cast<std::size_t>(note)] = 1.0f;
@@ -165,7 +165,7 @@ void DynamicSplitAlgorithm::EvolveActivity(float smoothingP, int note)
     const bool wasSilent = mActivity[i] <= 0.0f;
     mActivity[i] = Utils::Smooth(mActivity[i], 0.0f, smoothingP);
 
-    if (mActivity[i] < 0.5f)
+    if (mActivity[i] < parameters.threshold)
     {
       RemoveDynamicNote(mLeftDynamicNotes, static_cast<MidiNote>(i));
       RemoveDynamicNote(mRightDynamicNotes, static_cast<MidiNote>(i));
