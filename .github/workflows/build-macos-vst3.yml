@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -56,9 +56,44 @@ jobs:
             CODE_SIGNING_REQUIRED=NO \
             build
 
-      - name: Upload VST3
+      - name: Package VST3
+        shell: bash
+        run: |
+          set -euo pipefail
+          plugin_path="$GITHUB_WORKSPACE/build-mac/Release/IntelliSplit.vst3"
+          release_dir="$GITHUB_WORKSPACE/IntelliSplit/docs/release"
+          archive_path="$release_dir/IntelliSplit_mac_vst3.zip"
+
+          if [[ ! -d "$plugin_path" ]]; then
+            echo "VST3 bundle not found: $plugin_path" >&2
+            exit 1
+          fi
+
+          mkdir -p "$release_dir"
+          ditto -c -k --sequesterRsrc --keepParent "$plugin_path" "$archive_path"
+
+      - name: Upload VST3 package
         uses: actions/upload-artifact@v4
         with:
           name: IntelliSplit-macOS-VST3
-          path: build-mac/Release/
+          path: IntelliSplit/docs/release/IntelliSplit_mac_vst3.zip
           if-no-files-found: error
+
+      - name: Publish latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create latest \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "IntelliSplit latest builds" \
+              --notes "Latest Windows and macOS plugin builds." \
+              --target "$GITHUB_SHA"
+          fi
+
+          gh release upload latest \
+            "$GITHUB_WORKSPACE/IntelliSplit/docs/release/IntelliSplit_mac_vst3.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber

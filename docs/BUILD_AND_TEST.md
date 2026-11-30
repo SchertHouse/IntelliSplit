@@ -12,6 +12,15 @@ Il progetto dichiara C++17 in modo esplicito per MSVC e nei file `.xcconfig` mac
 ## Revisione iPlug2
 Tutti e tre i workflow eseguono il checkout della revisione iPlug2 fissata `bae0ef8dae862d181e19abfbe38fcab24e36db8e` (2026-11-29); non serve un passaggio separato per riverificare l'hash del checkout.
 
+## Pacchetti pubblicati dalle Actions
+I workflow di packaging sono avviati manualmente. Ciascuno crea il relativo ZIP in `docs/release` nel checkout temporaneo, lo carica come artifact della run e aggiorna l'asset omonimo nella GitHub Release con tag `latest`:
+
+- Windows VST3: `IntelliSplit_win_vst3.zip`
+- macOS VST3 Universal: `IntelliSplit_mac_vst3.zip`
+- macOS AU Universal: `IntelliSplit_mac_au.zip`
+
+Il tag `latest` mantiene stabili i link usati dalla pagina in `docs/index.html`; gli asset preesistenti vengono sovrascritti quando si riesegue il workflow corrispondente. I workflow richiedono il permesso `contents: write` per aggiornare la release.
+
 ## Windows
 La soluzione è `IntelliSplit.sln`. Il progetto VST3 è `projects/IntelliSplit-vst3.vcxproj`.
 
@@ -37,10 +46,10 @@ L'output PDB è configurato in `config\IntelliSplit-win.props` come `build-win\p
 ## Procedura di test Windows (futura)
 1. Compilare Debug|x64.
 2. Installare o esporre il bundle VST3 a Cantabile 4.
-3. Caricare IntelliSplit e confermare che ingresso e uscita MIDI siano abilitati.
+3. Caricare IntelliSplit e verificare che riceva note MIDI e invii i messaggi in uscita.
 4. Inoltrare una tastiera o sorgente MIDI al plug-in.
-5. Configurare due destinazioni e selezionarle per i canali sinistro/destro.
-6. Testare canali, spostamenti di ottava -1, 0 e +1, tutte le modalità di priorità, reset e automazione dei parametri.
+5. Selezionare due canali MIDI distinti sulla stessa uscita MIDI per le mani sinistra e destra.
+6. Testare i canali, gli spostamenti di ottava -1, 0 e +1, tutte le modalità di priorità, reset e automazione dei parametri globali.
 7. Tenere e rilasciare note duplicate e testare il retrigger.
 8. Cambiare canali/trasposizione mentre le note sono tenute.
 9. Verificare il comportamento di All Notes Off.
@@ -56,9 +65,10 @@ Il workflow macOS:
 - scarica SDK e dipendenze precompilate iPlug2;
 - compila `projects/IntelliSplit-macOS.xcodeproj` con `-target VST3` o `-target AU`;
 - richiede `arm64 x86_64`;
-- disabilita il code signing.
+- disabilita il code signing;
+- pacchettizza i bundle e aggiorna l'asset macOS corrispondente della release `latest`.
 
-Il workflow `IntelliSplit-macOS-AU.yml` attende il bundle AU in `$HOME/Library/Audio/Plug-Ins/Components/IntelliSplit.component`, quindi lo pacchettizza e lo carica come artefatto.
+Il workflow `IntelliSplit-macOS-AU.yml` attende il bundle AU in `$HOME/Library/Audio/Plug-Ins/Components/IntelliSplit.component`, quindi lo pacchettizza come `IntelliSplit_mac_au.zip`.
 
 Nessuna build macOS è stata eseguita localmente. La disponibilità di macOS nelle GitHub Actions non costituisce prova di un test locale interattivo riuscito.
 Sul Mac verificare inoltre l'apertura/chiusura ripetuta della UI, aggiornamenti del grafico durante MIDI, automazione di Init.Split, scale Retina e comportamento sia AU sia VST3.

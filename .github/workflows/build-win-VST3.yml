@@ -4,7 +4,7 @@ on:
   workflow_dispatch:
 
 permissions:
-  contents: read
+  contents: write
 
 jobs:
   build:
@@ -52,9 +52,47 @@ jobs:
             /p:WindowsTargetPlatformVersion=10.0 `
             /verbosity:minimal
 
-      - name: Upload VST3
+      - name: Package VST3
+        shell: pwsh
+        run: |
+          $bundlePath = Join-Path $env:GITHUB_WORKSPACE "IntelliSplit\build-win\IntelliSplit.vst3"
+          $releaseDir = Join-Path $env:GITHUB_WORKSPACE "IntelliSplit\docs\release"
+          $archivePath = Join-Path $releaseDir "IntelliSplit_win_vst3.zip"
+
+          if (!(Test-Path -LiteralPath $bundlePath -PathType Container)) {
+            throw "VST3 bundle not found: $bundlePath"
+          }
+
+          New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
+          Compress-Archive -Path $bundlePath -DestinationPath $archivePath -Force
+
+      - name: Upload VST3 package
         uses: actions/upload-artifact@v4
         with:
           name: IntelliSplit-Windows-VST3-x64
-          path: IntelliSplit/build-win/IntelliSplit.vst3/
+          path: IntelliSplit/docs/release/IntelliSplit_win_vst3.zip
           if-no-files-found: error
+
+      - name: Publish latest release
+        shell: pwsh
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh release view latest --repo $env:GITHUB_REPOSITORY *> $null
+          if ($LASTEXITCODE -ne 0) {
+            gh release create latest `
+              --repo $env:GITHUB_REPOSITORY `
+              --title "IntelliSplit latest builds" `
+              --notes "Latest Windows and macOS plugin builds." `
+              --target $env:GITHUB_SHA
+            if ($LASTEXITCODE -ne 0) {
+              throw "Could not create the latest GitHub release."
+            }
+          }
+
+          gh release upload latest "IntelliSplit/docs/release/IntelliSplit_win_vst3.zip" `
+            --repo $env:GITHUB_REPOSITORY `
+            --clobber
+          if ($LASTEXITCODE -ne 0) {
+            throw "Could not publish the Windows VST3 package."
+          }

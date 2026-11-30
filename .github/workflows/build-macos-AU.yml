@@ -3,6 +3,9 @@ name: Build macOS AU
 on:
   workflow_dispatch:
 
+permissions:
+  contents: write
+
 jobs:
   build:
     name: AU Universal
@@ -43,16 +46,44 @@ jobs:
             build
 
       - name: Package AU
+        shell: bash
         run: |
+          set -euo pipefail
           AU_PATH="$HOME/Library/Audio/Plug-Ins/Components/IntelliSplit.component"
-          ditto -c -k --sequesterRsrc --keepParent \
-            "$AU_PATH" \
-            "$GITHUB_WORKSPACE/IntelliSplit-macOS-AU.zip"
+          RELEASE_DIR="$GITHUB_WORKSPACE/IntelliSplit/docs/release"
+          ARCHIVE_PATH="$RELEASE_DIR/IntelliSplit_mac_au.zip"
 
-      - name: Upload AU
+          if [[ ! -d "$AU_PATH" ]]; then
+            echo "AU bundle not found: $AU_PATH" >&2
+            exit 1
+          fi
+
+          mkdir -p "$RELEASE_DIR"
+          ditto -c -k --sequesterRsrc --keepParent "$AU_PATH" "$ARCHIVE_PATH"
+
+      - name: Upload AU package
         uses: actions/upload-artifact@v4
         with:
           name: IntelliSplit-macOS-AU
-          path: IntelliSplit-macOS-AU.zip
+          path: IntelliSplit/docs/release/IntelliSplit_mac_au.zip
           if-no-files-found: error
           retention-days: 30
+
+      - name: Publish latest release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          if ! gh release view latest --repo "$GITHUB_REPOSITORY" >/dev/null 2>&1; then
+            gh release create latest \
+              --repo "$GITHUB_REPOSITORY" \
+              --title "IntelliSplit latest builds" \
+              --notes "Latest Windows and macOS plugin builds." \
+              --target "$GITHUB_SHA"
+          fi
+
+          gh release upload latest \
+            "$GITHUB_WORKSPACE/IntelliSplit/docs/release/IntelliSplit_mac_au.zip" \
+            --repo "$GITHUB_REPOSITORY" \
+            --clobber

@@ -14,6 +14,8 @@
 | kOutputTrasDx | Casella Octave 2 | -10..10, 0 | Spostamento d'ottava della mano destra |
 | kButtonGroup | Pulsanti SX/Mix/DX | interno -1..1, normalizzato 0..1 | Priorità del routing |
 
+Il plug-in ha una sola uscita MIDI: `LEFT HAND CH` e `RIGHT HAND CH` impostano i due canali usati per instradare le mani sulla stessa uscita. `DECAY TIME` e `HAND REACH (ST)` sono parametri globali condivisi; le ottave sono invece regolabili separatamente per mano.
+
 ## Decay Time
 Registrato in millisecondi e controllato visivamente da `IVKnobControl`; determina il decadimento dell'attività delle note rilasciate.
 
@@ -29,10 +31,10 @@ Collegato direttamente a `kSplit`. Le richieste di cancellazione del reset vengo
 ## Reset
 Collegato direttamente a `kTimeReset`.
 
-## Canali in uscita
+## Canali MIDI
 I parametri dei canali contengono valori da 1 a 16. Il DSP li converte in 0-15 subito prima di costruire i messaggi MIDI iPlug2.
 
-I gestori UI inviano All Notes Off sul vecchio canale e aggiornano `oldCh1`/`oldCh2`.
+Entrambi i canali appartengono alla stessa uscita MIDI del plug-in. I gestori UI inviano All Notes Off sul vecchio canale e aggiornano `oldCh1`/`oldCh2`.
 
 ## Trasposizione
 Le caselle `Octave 1` e `Octave 2` impostano uno spostamento d'ottava indipendente per ciascuna mano. Zero mantiene l'ottava di riferimento; ogni incremento o decremento sposta la nota di 12 semitoni. L'intervallo è da -10 a +10 ottave. Le note risultanti fuori dall'intervallo MIDI 0-127 non vengono inviate.
