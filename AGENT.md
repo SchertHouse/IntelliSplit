@@ -70,7 +70,7 @@ Modalità:
 ## Flusso MIDI
 `ProcessMidiMsg` inoltra le note a `ISplitAlgorithm`, poi applica transposizione e routing MIDI all'assegnazione restituita.
 
-I rischi noti includono la Note On con velocity pari a zero, le note duplicate, il routing che può cambiare alla Note Off, la mancanza di transposizione nella poly pressure e le transposizioni fuori intervallo.
+Le Note On con velocity pari a zero vengono trattate come Note Off. I rischi noti includono le note duplicate, il routing che può cambiare alla Note Off, la mancanza di transposizione nella poly pressure e le transposizioni fuori intervallo.
 
 ## Formati del plug-in
 - VST3 per Windows
@@ -99,7 +99,6 @@ I workflow supportano build universali VST3 e AU con `arm64 x86_64`. I file e i 
 Consultare `docs/CODE_REVIEW.md`, `docs/MIDI_ROUTING.md`, `docs/ALGORITHM.md` e `docs/MACOS_COMPATIBILITY.md`.
 
 Rischi ad alta priorità:
-- velocity 0 non è una Note Off;
 - i conteggi delle note duplicate vengono persi;
 - il routing della Note Off non viene conservato per singolo evento On;
 - la UI e il routing delle transposizioni non coincidono;

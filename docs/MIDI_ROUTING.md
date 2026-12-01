@@ -6,6 +6,8 @@ Il plug-in espone una sola uscita MIDI. `LEFT HAND CH` e `RIGHT HAND CH` selezio
 `ProcessMidiMsg` gestisce Note On, Note Off, Poly Aftertouch, Control Change, Pitch Wheel, Channel Aftertouch e Program Change.
 
 ## Note On
+Una Note On con velocity pari a zero viene interpretata come Note Off e segue il relativo percorso di rilascio; non crea una nuova assegnazione né invia una Note On in uscita.
+
 Alla Note On il codice:
 1. aggiunge la nota a `noteOn`;
 2. memorizza `channelNote[inputChannel] = note`;
@@ -21,9 +23,6 @@ Il codice invia una Note Off se `left.contains(note)` o `right.contains(note)`. 
 Il routing tenta di preservare la mano originale, ma non conserva il canale o la transposizione per singolo evento. Entrambi possono cambiare prima della Note Off.
 
 ## Bug e rischi critici
-
-**BUG-001: Note On con velocity zero**
-La velocity zero non viene interpretata come Note Off. Viene elaborata come Note On con velocity effettiva pari a zero, lasciando potenzialmente incoerenti `noteOn` e i vettori delle mani.
 
 **BUG-002: Note duplicate**
 `left` e `right` memorizzano soltanto il numero della nota. Due Note On sovrapposte della stessa nota collassano semanticamente; la prima Note Off rimuove il valore per tutte le occorrenze duplicate. Le ritrasmissioni possono essere perse o interrotte anticipatamente.

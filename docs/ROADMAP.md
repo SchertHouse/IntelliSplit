@@ -3,16 +3,16 @@
 ## Stato attuale
 - Implementato: shell iPlug2 del plug-in, GUI, euristica della divisione dinamica, routing sinistra/destra, transposizione, canali, reset e grafico dell'attività.
 - Implementato: interfaccia `ISplitAlgorithm`, estrazione di `DynamicSplitAlgorithm` e test unitari indipendenti dell'euristica.
+- Implementato: le Note On con velocity zero vengono trattate come Note Off.
 - Documentato: architettura statica e rischi tecnici.
 - Non verificato: comportamento reale nell'host, build Debug Windows, routing in Cantabile 4, build macOS e caricamento AU.
 
 ## Priorità 1: Correttezza
-1. Interpretare le Note On con velocity zero come Note Off.
-2. Introdurre un'identità per nota o un contatore esplicito delle duplicazioni.
-3. Conservare il canale in uscita originale e la transposizione per ogni evento di nota attiva.
-4. Rifiutare le note MIDI trasposte fuori dall'intervallo 0-127.
-5. Aggiungere uno stato esplicito di routing `sinistra/destra` che conservi i conteggi delle duplicazioni.
-6. Aggiungere la validazione Min <= Max.
+1. Introdurre un'identità per nota o un contatore esplicito delle duplicazioni.
+2. Conservare il canale in uscita originale e la transposizione per ogni evento di nota attiva.
+3. Rifiutare le note MIDI trasposte fuori dall'intervallo 0-127.
+4. Aggiungere uno stato esplicito di routing `sinistra/destra` che conservi i conteggi delle duplicazioni.
+5. Aggiungere la validazione Min <= Max.
 
 ## Priorità 2: Verificabilità
 1. Aggiungere strategie alternative implementando `ISplitAlgorithm` e definire una futura modalità di selezione.

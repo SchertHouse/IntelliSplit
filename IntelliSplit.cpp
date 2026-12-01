@@ -340,12 +340,14 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 {
 	ApplyPendingUICommands();
 
-	const int msgType = msg.StatusMsg();
+	int msgType = msg.StatusMsg();
 	const int note = msg.NoteNumber();
 	const auto midiNote = static_cast<intellisplit::MidiNote>(note);
 
 	const int channel = msg.Channel();
 	const int velocity = msg.Velocity();
+	if (msgType == IMidiMsg::kNoteOn && velocity == 0)
+		msgType = IMidiMsg::kNoteOff;
 
 	const int outCh1 = GetParam(kOutputChannelSx)->Int() - 1;
 	const int outCh2 = GetParam(kOutputChannelDx)->Int() - 1;
