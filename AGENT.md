@@ -8,7 +8,7 @@ Preservare e migliorare la divisione dinamica mantenendo la compatibilità VST3 
 
 ## Architettura
 - `IntelliSplit` collega parametri iPlug2, UI e routing MIDI a un'implementazione di `ISplitAlgorithm`.
-- `DynamicSplitAlgorithm` contiene l'attuale algoritmo di divisione e il relativo stato, senza dipendenze da iPlug2.
+- `DynamicSplitAlgorithm` e `SmoothedDynamicSplitAlgorithm` implementano strategie selezionabili senza dipendenze da iPlug2.
 - `IBarGraphControl` visualizza i valori di attività delle 128 note e la posizione della divisione.
 - `ThreadSafeVector` tiene traccia delle assegnazioni attive alle mani.
 - `Utils` implementa lo smoothing condiviso.
@@ -34,6 +34,8 @@ Il codice del progetto usa C++17 su Windows, macOS e iOS; le direttive `IPLUG_DS
 - `IntelliSplit.h`
 - `SplitAlgorithm.h`
 - `SplitAlgorithm.cpp`
+- `SmoothedDynamicSplitAlgorithm.h`
+- `SmoothedDynamicSplitAlgorithm.cpp`
 - `tests/SplitAlgorithmTests.cpp`
 - `IBarGraphControl.h`
 - `SmallSet.h`
@@ -48,7 +50,9 @@ Il codice del progetto usa C++17 su Windows, macOS e iOS; le direttive `IPLUG_DS
 - `docs/`
 
 ## Algoritmo
-Ogni numero di nota MIDI possiede un valore di attività in `DynamicSplitAlgorithm`. La Note On lo imposta a 1; le note rilasciate vengono attenuate in base a Smooth. Il calcolo dei candidati e la scelta della mano sono implementati dietro `ISplitAlgorithm`; `IntelliSplit` inoltra gli eventi e applica il routing MIDI.
+Ogni numero di nota MIDI possiede un valore di attività nella strategia attiva. La Note On lo imposta a 1; le note rilasciate vengono attenuate in base a Smooth. Il selettore runtime sceglie tra `DynamicSplitAlgorithm` e `SmoothedDynamicSplitAlgorithm`; quest'ultimo conserva l'euristica originale e limita lo spostamento del centro a 0,5 semitoni per aggiornamento. `IntelliSplit` inoltra gli eventi e applica il routing MIDI.
+
+La UI esporta e importa tutti i parametri tramite file `.isplitpreset` versionati.
 
 Il reset avviene dopo l'assenza di note attive e trascorso il tempo configurato in Reset, ripristinando il punto di divisione al valore Init.Split.
 
@@ -93,7 +97,7 @@ Schema dei comandi GitHub Actions:
 Il test futuro deve usare Debug|x64, collegarsi o caricare il VST3, instradare l'ingresso verso due destinazioni MIDI, verificare canali e transposizioni, testare rilascio e blocco delle note e salvare/ripristinare lo stato del plug-in.
 
 ## macOS
-I workflow supportano build universali VST3 e AU con `arm64 x86_64`. I file e i workflow macOS sono presenti, ma non è stata eseguita alcuna prova su Mac. Non dichiarare riuscito macOS senza una build Xcode reale e un test di caricamento nell'host.
+I workflow supportano build universali VST3 e AU con `arm64 x86_64`. La build AU Release universale è riuscita nella [GitHub Action](https://github.com/SchertHouse/IntelliSplit/actions/runs/46564470216) con Xcode 16.4 e macOS SDK 15.5. Questo verifica la compilazione, non il caricamento o il funzionamento in un host AU; il test in host resta da eseguire. Non dichiarare verificato il caricamento AU senza una prova in host.
 
 ## Problemi noti
 Consultare `docs/CODE_REVIEW.md`, `docs/MIDI_ROUTING.md`, `docs/ALGORITHM.md` e `docs/MACOS_COMPATIBILITY.md`.

@@ -5,6 +5,13 @@ Ogni numero di nota MIDI da 0 a 127 possiede un valore di attività in virgola m
 
 Il comportamento visivo previsto è una divisione dinamica influenzata dall'attività recente delle note. L'implementazione non mantiene mani separate come stimatori persistenti di tipo Kalman. Calcola due posizioni candidate della divisione dall'array delle attività e le combina con la posizione della nota e lo stato attivo delle duplicazioni.
 
+Il selettore **ALGORITHM** permette di scegliere a runtime tra `Dynamic` (comportamento originale) e `Smooth Dynamic`. La selezione è un parametro del plug-in, quindi è salvata nello stato dell'host e nei preset `.isplitpreset`.
+
+## Smooth Dynamic
+Questa variante riusa i candidati, i vincoli delle note assegnate e la logica di assegnazione di `DynamicSplitAlgorithm`. La differenza è che una nuova posizione calcolata non sposta subito il centro: diventa un obiettivo e il centro lo raggiunge gradualmente, al massimo di 0,5 semitoni per aggiornamento DSP (circa 60 aggiornamenti al secondo). Questo limita i cambi rapidi mantenendo il comportamento musicale di base dell'algoritmo originale.
+
+Il limite è applicato durante `Evolve`, quindi una singola Note On non provoca un salto del centro. Il parametro Decay Time continua a controllare soltanto l'attenuazione dell'attività, senza alterare la velocità massima del centro. Il reset esplicito a Init.Split rimane immediato.
+
 ## Attività della tastiera
 - `ISplitAlgorithm::NoteOn` imposta l'attività della nota a 1.
 - `ISplitAlgorithm::Evolve` viene eseguito da `ProcessBlock` circa una volta per aggiornamento `PLUG_FPS`.

@@ -4,6 +4,11 @@
 #include "Utils.h"
 
 #include <atomic>
+#include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
+#include <string>
 
 using namespace iplug;
 using namespace iplug::igraphics;
@@ -40,29 +45,62 @@ public:
 		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 42.f, mRECT.R - 10.f, mRECT.T + 109.f), 3.f);
 		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 113.f, mRECT.R - 10.f, mRECT.T + 166.f), 3.f);
 		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 170.f, mRECT.R - 10.f, mRECT.T + 223.f), 3.f);
-		g.FillRoundRect(graphSurface, IRECT(mRECT.L + 10.f, mRECT.T + 227.f, mRECT.R - 10.f, mRECT.B - 7.f), 3.f);
+		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 227.f, mRECT.R - 10.f, mRECT.T + 263.f), 3.f);
+		g.FillRoundRect(graphSurface, IRECT(mRECT.L + 10.f, mRECT.T + 267.f, mRECT.R - 10.f, mRECT.B - 7.f), 3.f);
 
 		g.DrawLine(divider, mRECT.L + 10.f, mRECT.T + 111.f, mRECT.R - 10.f, mRECT.T + 111.f);
 		g.DrawLine(divider, mRECT.L + 10.f, mRECT.T + 168.f, mRECT.R - 10.f, mRECT.T + 168.f);
 		g.DrawLine(divider, mRECT.L + 10.f, mRECT.T + 225.f, mRECT.R - 10.f, mRECT.T + 225.f);
+		g.DrawLine(divider, mRECT.L + 10.f, mRECT.T + 265.f, mRECT.R - 10.f, mRECT.T + 265.f);
 
 		g.DrawText(IText(17.f, title, nullptr, EAlign::Near, EVAlign::Middle),
 			"INTELLISPLIT", IRECT(mRECT.L + 15.f, mRECT.T + 2.f, mRECT.L + 205.f, mRECT.T + 23.f));
 		g.DrawText(IText(11.f, muted, nullptr, EAlign::Near, EVAlign::Middle),
 			"MIDI PERFORMANCE PROCESSOR", IRECT(mRECT.L + 16.f, mRECT.T + 23.f, mRECT.L + 250.f, mRECT.T + 38.f));
+		g.DrawText(IText(10.f, muted, nullptr, EAlign::Near, EVAlign::Middle),
+			"SPLIT ALGORITHM", IRECT(mRECT.L + 16.f, mRECT.T + 227.f, mRECT.L + 160.f, mRECT.T + 240.f));
 		g.DrawText(IText(11.f, accent, nullptr, EAlign::Near, EVAlign::Middle),
-			"NOTE ACTIVITY", IRECT(mRECT.L + 16.f, mRECT.T + 227.f, mRECT.L + 125.f, mRECT.T + 244.f));
+			"NOTE ACTIVITY", IRECT(mRECT.L + 16.f, mRECT.T + 267.f, mRECT.L + 125.f, mRECT.T + 284.f));
 		g.DrawText(IText(11.f, muted, nullptr, EAlign::Far, EVAlign::Middle),
-			"128 KEYS", IRECT(mRECT.R - 110.f, mRECT.T + 227.f, mRECT.R - 16.f, mRECT.T + 244.f));
+			"128 KEYS", IRECT(mRECT.R - 110.f, mRECT.T + 267.f, mRECT.R - 16.f, mRECT.T + 284.f));
 	}
 
 	bool IsHit(float, float) const override { return false; }
+};
+
+class MomentaryButtonControl final : public IVButtonControl
+{
+public:
+	using IVButtonControl::IVButtonControl;
+
+	void OnMouseDown(float x, float y, const IMouseMod&) override
+	{
+		mPressed = IsHit(x, y);
+		SetValue(mPressed ? 1.0 : 0.0);
+		SetDirty(false);
+	}
+
+	void OnMouseUp(float x, float y, const IMouseMod&) override
+	{
+		const bool invokeAction = mPressed && IsHit(x, y);
+		mPressed = false;
+		SetValue(0.0);
+		SetDirty(false);
+
+		if (invokeAction && GetActionFunction())
+			GetActionFunction()(this);
+	}
+
+private:
+	bool mPressed = false;
 };
 }
 
 IntelliSplit::IntelliSplit(const InstanceInfo& info)
 	: Plugin(info, MakeConfig(kNumParams, intellisplit::kNumPresets))
-	, mSplitAlgorithm(std::make_unique<intellisplit::DynamicSplitAlgorithm>())
+	, mSplitAlgorithms{std::make_unique<intellisplit::DynamicSplitAlgorithm>(),
+		std::make_unique<intellisplit::SmoothedDynamicSplitAlgorithm>()}
+	, mSplitAlgorithm(mSplitAlgorithms[0].get())
 {
 	for (auto& level : mUISnapshotActivity)
 		level.store(0.0f, std::memory_order_relaxed);
@@ -84,6 +122,8 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 	GetParam(kButtonGroup)->InitInt("Channel Mode", 0, -1, 1);
 
 	GetParam(kParamRange)->InitDouble("Hand Reach (ST)", intellisplit::kHandRange, 0., 24., 1., "");
+	GetParam(kAlgorithm)->InitEnum("Split Algorithm", 0, {"Dynamic", "Smooth Dynamic"});
+	mSplitAlgorithm->Reset(static_cast<float>(GetParam(kSplit)->Value()));
 
 #if IPLUG_DSP
 	SetTailSize(4410000);
@@ -241,6 +281,9 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		auto dxButton = new IVButtonControl(dxButtonRect, nullptr, "DX", buttonStyle);
 		auto autoButton = new IVButtonControl(autoButtonRect, nullptr, "MIX", buttonStyle);
 		auto sxButton = new IVButtonControl(sxButtonRect, nullptr, "SX", buttonStyle);
+		mLeftModeButton = sxButton;
+		mMixModeButton = autoButton;
+		mRightModeButton = dxButton;
 
 		autoButton->SetActionFunction([this, sxButton, dxButton](IControl* pCaller) {
 			GetParam(kButtonGroup)->SetNormalized(intellisplit::kChannelModeMix);
@@ -281,7 +324,51 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		pGraphics->AttachControl(autoButton);
 		pGraphics->AttachControl(dxButton);
 
-		const float graphY = bounds.T + 245.f;
+		const float presetRowY = bounds.T + 232.f;
+		const float presetRowHeight = 28.f;
+		const float presetGap = 8.f;
+		const float algorithmWidth = 164.f;
+		const float presetButtonWidth = (innerWidth - algorithmWidth - 2.f * presetGap) / 2.f;
+		const IRECT algorithmRect = IRECT::MakeXYWH(bounds.L + margin, presetRowY + 7.f, algorithmWidth, presetRowHeight - 6.f);
+		const IRECT saveRect = IRECT::MakeXYWH(algorithmRect.R + presetGap, presetRowY, presetButtonWidth, presetRowHeight);
+		const IRECT loadRect = IRECT::MakeXYWH(saveRect.R + presetGap, presetRowY, presetButtonWidth, presetRowHeight);
+		pGraphics->AttachControl(new IVMenuButtonControl(algorithmRect, kAlgorithm, "", buttonStyle));
+
+		auto savePresetButton = new MomentaryButtonControl(saveRect, EmptyClickActionFunc, "SAVE", buttonStyle);
+		savePresetButton->SetActionFunction([this](IControl* pCaller) {
+			WDL_String fileName("IntelliSplit.isplitpreset");
+			WDL_String path;
+			pCaller->GetUI()->PromptForFile(fileName, path, EFileAction::Save, "isplitpreset",
+				[this](const WDL_String& selectedFile, const WDL_String&) {
+					if (!selectedFile.GetLength())
+						return;
+
+					const bool saved = SavePresetFile(selectedFile.Get());
+					if (GetUI())
+						GetUI()->ShowMessageBox(saved ? "Preset saved." : "Could not save preset. Check the file path and permissions.",
+							"IntelliSplit Preset", kMB_OK);
+				});
+		});
+		pGraphics->AttachControl(savePresetButton);
+
+		auto loadPresetButton = new MomentaryButtonControl(loadRect, EmptyClickActionFunc, "LOAD", buttonStyle);
+		loadPresetButton->SetActionFunction([this](IControl* pCaller) {
+			WDL_String fileName;
+			WDL_String path;
+			pCaller->GetUI()->PromptForFile(fileName, path, EFileAction::Open, "isplitpreset",
+				[this](const WDL_String& selectedFile, const WDL_String&) {
+					if (!selectedFile.GetLength())
+						return;
+
+					const bool loaded = LoadPresetFile(selectedFile.Get());
+					if (GetUI())
+						GetUI()->ShowMessageBox(loaded ? "Preset loaded." : "Invalid or unreadable preset. No parameters were changed.",
+							"IntelliSplit Preset", kMB_OK);
+				});
+		});
+		pGraphics->AttachControl(loadPresetButton);
+
+		const float graphY = bounds.T + 285.f;
 		mBarGraphControl = new IBarGraphControl<intellisplit::kNumKeys>(
 			IRECT::MakeXYWH(bounds.L + margin, graphY, innerWidth, bounds.B - graphY - 10.f));
 		pGraphics->AttachControl(mBarGraphControl, kBarGraphControl);
@@ -528,6 +615,8 @@ void IntelliSplit::OnParamChange(int paramIdx, EParamSource source, int sampleOf
 {
 	if (paramIdx == kSplit)
 		mCancelResetRequested.store(true, std::memory_order_release);
+	else if (paramIdx == kAlgorithm)
+		mPendingAlgorithmIndex.store(GetParam(kAlgorithm)->Int(), std::memory_order_release);
 
 	Plugin::OnParamChange(paramIdx, source, sampleOffset);
 }
@@ -569,6 +658,139 @@ void IntelliSplit::ApplyPendingUICommands()
 {
 	if (mCancelResetRequested.exchange(false, std::memory_order_acq_rel))
 		mSplitAlgorithm->CancelReset();
+
+	const int requestedAlgorithm = mPendingAlgorithmIndex.exchange(-1, std::memory_order_acq_rel);
+	const bool presetLoadPending = mPresetLoadPending.exchange(false, std::memory_order_acq_rel);
+	const bool requestedAlgorithmIsValid =
+		requestedAlgorithm >= 0 && requestedAlgorithm < intellisplit::kNumAlgorithms;
+	const bool algorithmChanged = requestedAlgorithmIsValid &&
+		mSplitAlgorithm != mSplitAlgorithms[static_cast<std::size_t>(requestedAlgorithm)].get();
+	if (!algorithmChanged && !presetLoadPending)
+		return;
+
+	const bool hadHeldNotes = mSplitAlgorithm->HasHeldNotes() || mLeftNotes.size() > 0 || mRightNotes.size() > 0;
+	intellisplit::SplitParameters splitParameters;
+	splitParameters.range = static_cast<int>(GetParam(kParamRange)->Value());
+	splitParameters.minimumNote = GetParam(kOutputMin)->Int();
+	splitParameters.maximumNote = GetParam(kOutputMax)->Int();
+
+	for (auto& algorithm : mSplitAlgorithms)
+	{
+		for (std::size_t note = 0; note < intellisplit::kMidiNoteCount; ++note)
+			algorithm->NoteOff(static_cast<intellisplit::MidiNote>(note));
+		algorithm->Evolve(1.0f, splitParameters);
+	}
+
+	mLeftNotes.clear();
+	mRightNotes.clear();
+
+	if (hadHeldNotes && !presetLoadPending)
+	{
+		IMidiMsg allNotesOff;
+		allNotesOff.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, GetParam(kOutputChannelSx)->Int() - 1);
+		SendMidiMsg(allNotesOff);
+		allNotesOff.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, GetParam(kOutputChannelDx)->Int() - 1);
+		SendMidiMsg(allNotesOff);
+	}
+
+	if (algorithmChanged)
+		mSplitAlgorithm = mSplitAlgorithms[static_cast<std::size_t>(requestedAlgorithm)].get();
+	mSplitAlgorithm->Reset(static_cast<float>(GetParam(kSplit)->Value()));
+	PublishUISnapshot();
+}
+
+void IntelliSplit::UpdateChannelModeButtons()
+{
+	const double mode = GetParam(kButtonGroup)->GetNormalized();
+	const auto updateButton = [](IVButtonControl* button, bool selected) {
+		if (!button)
+			return;
+		button->SetValue(selected ? 1.0 : 0.0);
+		button->SetDirty(false);
+	};
+
+	updateButton(mLeftModeButton, mode == intellisplit::kChannelModeLeft);
+	updateButton(mMixModeButton, mode == intellisplit::kChannelModeMix);
+	updateButton(mRightModeButton, mode == intellisplit::kChannelModeRight);
+}
+
+bool IntelliSplit::SavePresetFile(const char* path) const
+{
+	if (!path || !path[0])
+		return false;
+
+	std::ofstream preset(std::filesystem::u8path(path), std::ios::out | std::ios::trunc);
+	if (!preset)
+		return false;
+
+	preset << "INTELLISPLIT_PRESET 1\n" << std::setprecision(17);
+	for (int paramIdx = 1; paramIdx < kNumParams; ++paramIdx)
+	{
+		if (paramIdx == kBarGraphControl)
+			continue;
+		preset << paramIdx << ' ' << GetParam(paramIdx)->Value() << '\n';
+	}
+
+	return preset.good();
+}
+
+bool IntelliSplit::LoadPresetFile(const char* path)
+{
+	if (!path || !path[0])
+		return false;
+
+	std::ifstream preset(std::filesystem::u8path(path));
+	if (!preset)
+		return false;
+
+	std::string signature;
+	int version = 0;
+	if (!(preset >> signature >> version) || signature != "INTELLISPLIT_PRESET" || version != 1)
+		return false;
+
+	std::array<double, kNumParams> values{};
+	for (int paramIdx = 1; paramIdx < kNumParams; ++paramIdx)
+	{
+		if (paramIdx == kBarGraphControl)
+			continue;
+
+		int storedParamIdx = -1;
+		double value = 0.0;
+		if (!(preset >> storedParamIdx >> value) || storedParamIdx != paramIdx || !std::isfinite(value) ||
+			GetParam(paramIdx)->Constrain(value) != value)
+			return false;
+
+		values[static_cast<std::size_t>(paramIdx)] = value;
+	}
+
+	std::string trailingData;
+	if (preset >> trailingData)
+		return false;
+	if (!preset.eof())
+		return false;
+
+	IMidiMsg allNotesOff;
+	allNotesOff.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, GetParam(kOutputChannelSx)->Int() - 1);
+	SendMidiMsgFromUI(allNotesOff);
+	allNotesOff.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, GetParam(kOutputChannelDx)->Int() - 1);
+	SendMidiMsgFromUI(allNotesOff);
+
+	for (int paramIdx = 1; paramIdx < kNumParams; ++paramIdx)
+	{
+		if (paramIdx == kBarGraphControl)
+			continue;
+		SendParameterValueFromUI(paramIdx, GetParam(paramIdx)->ToNormalized(values[static_cast<std::size_t>(paramIdx)]));
+	}
+
+	mPresetLoadPending.store(true, std::memory_order_release);
+	OnRestoreState();
+	return true;
+}
+
+void IntelliSplit::OnRestoreState()
+{
+	Plugin::OnRestoreState();
+	UpdateChannelModeButtons();
 }
 
 void IntelliSplit::OnUIOpen()
@@ -599,6 +821,9 @@ void IntelliSplit::SendAllNotesOffFromUI(int channel)
 void IntelliSplit::OnUIClose()
 {
 	mBarGraphControl = nullptr;
+	mLeftModeButton = nullptr;
+	mMixModeButton = nullptr;
+	mRightModeButton = nullptr;
 	mNeedsUISnapshot = false;
 	Plugin::OnUIClose();
 }

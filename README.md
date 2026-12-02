@@ -2,6 +2,8 @@
 
 IntelliSplit è un plug-in MIDI scritto in C++ e basato su iPlug2. Analizza l'attività delle note in ingresso, assegna dinamicamente le note alla mano sinistra o destra e le instrada verso canali MIDI e transposizioni indipendenti.
 
+L'interfaccia permette di scegliere tra due algoritmi di assegnazione mentre il plug-in è in esecuzione e di esportare/importare preset completi in file `.isplitpreset`.
+
 I formati compilabili su Windows sono VST3, VST2, AAX e standalone; il repository contiene anche file di progetto per macOS, iOS e web.
 
 ## Requisiti

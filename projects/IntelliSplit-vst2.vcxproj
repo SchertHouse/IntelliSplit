@@ -295,6 +295,7 @@
     <ClInclude Include="..\..\iPlug2\IPlug\VST2\IPlugVST2.h" />
     <ClInclude Include="..\IntelliSplit.h" />
     <ClInclude Include="..\SplitAlgorithm.h" />
+    <ClInclude Include="..\SmoothedDynamicSplitAlgorithm.h" />
     <ClInclude Include="..\resources\resource.h" />
   </ItemGroup>
   <ItemGroup>
@@ -331,6 +332,7 @@
     <ClCompile Include="..\..\iPlug2\IPlug\VST2\IPlugVST2.cpp" />
     <ClCompile Include="..\IntelliSplit.cpp" />
     <ClCompile Include="..\SplitAlgorithm.cpp" />
+    <ClCompile Include="..\SmoothedDynamicSplitAlgorithm.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\resources\main.rc" />

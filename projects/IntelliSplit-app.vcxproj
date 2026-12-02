@@ -319,6 +319,7 @@
     <ClInclude Include="..\..\iPlug2\IPlug\ISender.h" />
     <ClInclude Include="..\IntelliSplit.h" />
     <ClInclude Include="..\SplitAlgorithm.h" />
+    <ClInclude Include="..\SmoothedDynamicSplitAlgorithm.h" />
     <ClInclude Include="..\resources\resource.h" />
   </ItemGroup>
   <ItemGroup>
@@ -364,6 +365,7 @@
     <ClCompile Include="..\..\iPlug2\IPlug\IPlugTimer.cpp" />
     <ClCompile Include="..\IntelliSplit.cpp" />
     <ClCompile Include="..\SplitAlgorithm.cpp" />
+    <ClCompile Include="..\SmoothedDynamicSplitAlgorithm.cpp" />
   </ItemGroup>
   <ItemGroup>
     <ResourceCompile Include="..\resources\main.rc" />

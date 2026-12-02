@@ -3,6 +3,7 @@
 #include "IPlug_include_in_plug_hdr.h"
 #include "IBarGraphControl.h"
 #include "SplitAlgorithm.h"
+#include "SmoothedDynamicSplitAlgorithm.h"
 #include "ThreadSafeVector.h"
 
 #include <array>
@@ -10,10 +11,19 @@
 #include <cstdint>
 #include <memory>
 
+namespace iplug
+{
+namespace igraphics
+{
+class IVButtonControl;
+}
+}
+
 namespace intellisplit
 {
 constexpr int kNumKeys = static_cast<int>(kMidiNoteCount);
 constexpr int kNumChannels = 16;
+constexpr int kNumAlgorithms = 2;
 constexpr int kHandRange = 12;
 constexpr int kUpdateIntervalMs = 1000 / PLUG_FPS;
 constexpr int kDefaultSplit = (kNumKeys - 1) / 2;
@@ -41,7 +51,8 @@ enum EParams
 	kOutputMin = 10,
 	kOutputMax = 11,
 	kParamRange = 12,
-	kNumParams
+	kAlgorithm = 13,
+	kNumParams = 14
 };
 
 enum EControlTags
@@ -66,7 +77,10 @@ private:
 	static_assert(std::atomic<std::uint32_t>::is_always_lock_free, "UI snapshot sequencing must be lock-free");
 	static_assert(std::atomic<bool>::is_always_lock_free, "UI commands must be lock-free");
 
-	std::unique_ptr<intellisplit::ISplitAlgorithm> mSplitAlgorithm;
+	std::array<std::unique_ptr<intellisplit::ISplitAlgorithm>, intellisplit::kNumAlgorithms> mSplitAlgorithms;
+	intellisplit::ISplitAlgorithm* mSplitAlgorithm = nullptr;
+	std::atomic<int> mPendingAlgorithmIndex{-1};
+	std::atomic<bool> mPresetLoadPending{false};
 	IBarGraphControl<intellisplit::kNumKeys>* mBarGraphControl = nullptr;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotActivity;
 	std::atomic<float> mUISnapshotSplitPoint{static_cast<float>(intellisplit::kDefaultSplit)};
@@ -78,10 +92,17 @@ private:
 	void OnUIOpen() override;
 	void OnUIClose() override;
 	void OnIdle() override;
+	void OnRestoreState() override;
 	void PublishUISnapshot();
 	bool ReadUISnapshot(UISnapshot& snapshot, std::uint32_t& sequence) const;
 	void ApplyPendingUICommands();
+	void UpdateChannelModeButtons();
+	bool SavePresetFile(const char* path) const;
+	bool LoadPresetFile(const char* path);
 
+	iplug::igraphics::IVButtonControl* mLeftModeButton = nullptr;
+	iplug::igraphics::IVButtonControl* mMixModeButton = nullptr;
+	iplug::igraphics::IVButtonControl* mRightModeButton = nullptr;
 	std::uint8_t mChannelNoteByInputChannel[intellisplit::kNumChannels]{};
 	ThreadSafeVector<std::uint8_t> mLeftNotes;
 	ThreadSafeVector<std::uint8_t> mRightNotes;

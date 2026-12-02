@@ -3,6 +3,7 @@
   <ItemGroup>
     <ClCompile Include="..\IntelliSplit.cpp" />
     <ClCompile Include="..\SplitAlgorithm.cpp" />
+    <ClCompile Include="..\SmoothedDynamicSplitAlgorithm.cpp" />
     <ClCompile Include="..\..\iPlug2\IPlug\AAX\IPlugAAX.cpp">
       <Filter>IPlug\AAX</Filter>
     </ClCompile>
@@ -67,6 +68,7 @@
   <ItemGroup>
     <ClInclude Include="..\IntelliSplit.h" />
     <ClInclude Include="..\SplitAlgorithm.h" />
+    <ClInclude Include="..\SmoothedDynamicSplitAlgorithm.h" />
     <ClInclude Include="..\resources\resource.h">
       <Filter>resources</Filter>
     </ClInclude>

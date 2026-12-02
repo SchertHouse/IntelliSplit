@@ -10,7 +10,7 @@
 ### Decisione: Interfaccia indipendente per gli algoritmi di divisione
 **Stato:** Implementata.
 **Motivazione:** consentire di aggiungere implementazioni alternative senza accoppiare la logica di divisione a iPlug2, routing o UI.
-**Implicazioni:** `IntelliSplit` usa `ISplitAlgorithm`; `DynamicSplitAlgorithm` conserva l'euristica corrente. La selezione tra strategie e la relativa UI sono rinviate.
+**Implicazioni:** `IntelliSplit` usa `ISplitAlgorithm`; `DynamicSplitAlgorithm` conserva l'euristica originale e `SmoothedDynamicSplitAlgorithm` ne offre una variante selezionabile a runtime, limitando lo spostamento del centro a 0,5 semitoni per aggiornamento.
 
 ### Decisione: Due canali in uscita configurabili
 **Stato:** Esistente.
@@ -19,7 +19,7 @@
 
 ### Decisione: Nessun state chunk
 **Stato:** Esistente. `PLUG_DOES_STATE_CHUNKS 0`.
-**Implicazioni:** la persistenza dipende dallo stato/preset dei parametri iPlug2, salvo aggiunta di gestione personalizzata dello stato.
+**Implicazioni:** lo stato dell'host usa i parametri iPlug2; l'import/export manuale usa inoltre file `.isplitpreset` versionati e validati.
 
 ### Decisione: Array MIDI fisso da 128 note
 **Stato:** Esistente.

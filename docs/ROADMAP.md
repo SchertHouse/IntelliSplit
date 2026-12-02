@@ -3,9 +3,12 @@
 ## Stato attuale
 - Implementato: shell iPlug2 del plug-in, GUI, euristica della divisione dinamica, routing sinistra/destra, transposizione, canali, reset e grafico dell'attività.
 - Implementato: interfaccia `ISplitAlgorithm`, estrazione di `DynamicSplitAlgorithm` e test unitari indipendenti dell'euristica.
+- Implementato: strategia `SmoothedDynamicSplitAlgorithm`, basata sull'euristica originale e con centro limitato a 0,5 semitoni per aggiornamento; selettore runtime e import/export validato dei preset `.isplitpreset`.
+- Verificato: build Windows VST3 Debug x64 e test standalone per le strategie di divisione.
 - Implementato: le Note On con velocity zero vengono trattate come Note Off.
+- Verificato: build Windows VST3 Debug x64 e build macOS AU Release universale (`arm64 x86_64`) in GitHub Actions.
 - Documentato: architettura statica e rischi tecnici.
-- Non verificato: comportamento reale nell'host, build Debug Windows, routing in Cantabile 4, build macOS e caricamento AU.
+- Non verificato: caricamento e routing reale negli host, routing in Cantabile 4 e build macOS VST3.
 
 ## Priorità 1: Correttezza
 1. Introdurre un'identità per nota o un contatore esplicito delle duplicazioni.
@@ -15,10 +18,9 @@
 5. Aggiungere la validazione Min <= Max.
 
 ## Priorità 2: Verificabilità
-1. Aggiungere strategie alternative implementando `ISplitAlgorithm` e definire una futura modalità di selezione.
-2. Ampliare i test unitari deterministici per il comportamento di decadimento e i casi limite delle note.
-3. Aggiungere test di integrazione dell'host o sequenze MIDI controllate.
-4. Aggiungere casi di test per note bloccate e cambi di canale.
+1. Ampliare i test unitari deterministici per il comportamento di decadimento e i casi limite delle note.
+2. Aggiungere test di integrazione dell'host o sequenze MIDI controllate.
+3. Aggiungere casi di test per note bloccate e cambi di canale.
 
 ## Priorità 3: Tempo reale e concorrenza
 1. Rimuovere o ridurre i mutex usati nei percorsi MIDI realtime.

@@ -17,7 +17,9 @@ Converte i parametri iPlug2 in `SplitParameters`, inoltra gli eventi di nota all
 
 `DynamicSplitAlgorithm` implementa l'euristica attuale. Possiede attività delle 128 note, stato tenuto/rilasciato e vincoli delle note assegnate dinamicamente. Non dipende da iPlug2 né decide canali, trasposizioni o modalità SX/Mix/DX.
 
-Per aggiungere un algoritmo, si implementa `ISplitAlgorithm` e si sostituisce la costruzione dell'istanza in `IntelliSplit`; parametri, routing MIDI e UI restano separati. La selezione dell'algoritmo non è ancora esposta nella UI.
+`SmoothedDynamicSplitAlgorithm` riusa l'euristica dinamica originale e limita a 0,5 semitoni per aggiornamento DSP lo spostamento del centro verso il nuovo obiettivo. Il parametro `kAlgorithm` seleziona la strategia dal menu UI; la richiesta viene applicata sul thread DSP. Cambiare strategia rilascia eventuali note attive prima di azzerare lo stato.
+
+Per aggiungere una strategia, si implementa `ISplitAlgorithm`, la si registra nell'array delle istanze in `IntelliSplit` e nell'enum visualizzato dal selettore. Parametri, routing MIDI e UI restano disaccoppiati dalla logica dell'algoritmo.
 
 ### IBarGraphControl
 Il controllo possiede una copia UI dell'attività e ridisegna 128 barre più un marcatore della divisione. Il DSP pubblica uno snapshot attraverso campi atomici lock-free; `OnIdle`, sul thread principale, lo invia al controllo con `SendControlMsgFromDelegate`. Il controllo non legge direttamente l'algoritmo.
@@ -45,7 +47,7 @@ Il grafico non è un normale controllo parametro; è collegato con il tag `kBarG
 
 ## Stato
 Lo stato DSP include:
-- `DynamicSplitAlgorithm`: attività, punto di divisione, note tenute/rilasciate e vincoli dinamici
+- ciascun algoritmo registrato: attività, punto di divisione, note tenute/rilasciate e stato di assegnazione specifico
 - `IntelliSplit`: vettori delle note attive per il routing, mappatura dal canale di ingresso all'ultima nota e temporizzazione del reset
 
 Lo stato UI include i valori visivi dei pulsanti e i vecchi valori dei canali usati per emettere All Notes Off.
@@ -55,13 +57,14 @@ Il controllo del grafico conserva la propria copia di activity e marker; non man
 Decisioni confermate:
 - iPlug2 possiede integrazione del plug-in e infrastruttura di parametri/preset.
 - La divisione dinamica è implementata come strategia indipendente da iPlug2 tramite `ISplitAlgorithm`.
-- `DynamicSplitAlgorithm` è la strategia corrente; la UI non seleziona ancora tra strategie.
+- `DynamicSplitAlgorithm` resta la scelta predefinita; `SmoothedDynamicSplitAlgorithm` è selezionabile a runtime.
+- I preset portabili `.isplitpreset` serializzano in testo tutti i parametri e vengono validati integralmente prima dell'importazione.
 - Lo stato dell'assegnazione alle mani è mantenuto fuori dall'array delle attività.
 - UI e routing MIDI condividono stato mutabile del plug-in.
 - Le modifiche UI possono inviare direttamente MIDI all'host.
 
 ## Critiche architetturali
 - `IntelliSplit` continua a contenere routing MIDI, callback UI, trasferimento degli snapshot e gestione parametri; il calcolo della divisione è stato estratto e può essere testato senza iPlug2.
-- Non esiste ancora un factory o una selezione runtime delle strategie.
+- La registrazione delle strategie e le etichette del menu sono elenchi statici da aggiornare insieme quando si aggiunge un algoritmo.
 - Le note duplicate sono rappresentate da vettori basati solo sul valore, perdendo identità ed ordine degli eventi.
 - Il flag globale per All Notes Off proveniente dalla UI è atomico per evitare data race, ma può ancora avere ambiguità temporali tra eventi ravvicinati.

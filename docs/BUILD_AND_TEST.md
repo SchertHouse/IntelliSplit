@@ -70,7 +70,7 @@ Il workflow macOS:
 
 Il workflow `IntelliSplit-macOS-AU.yml` attende il bundle AU in `$HOME/Library/Audio/Plug-Ins/Components/IntelliSplit.component`, quindi lo pacchettizza come `IntelliSplit_mac_au.zip`.
 
-Nessuna build macOS è stata eseguita localmente. La disponibilità di macOS nelle GitHub Actions non costituisce prova di un test locale interattivo riuscito.
+La build AU Release universale è riuscita in [GitHub Actions](https://github.com/SchertHouse/IntelliSplit/actions/runs/46564470216) con Xcode 16.4, macOS SDK 15.5 e `ARCHS="arm64 x86_64"`. La build verifica compilazione e packaging, non il caricamento o il funzionamento in un host. Nessuna build macOS è stata eseguita localmente.
 Sul Mac verificare inoltre l'apertura/chiusura ripetuta della UI, aggiornamenti del grafico durante MIDI, automazione di Init.Split, scale Retina e comportamento sia AU sia VST3.
 
 ## Comandi di build macOS
@@ -92,8 +92,9 @@ I test indipendenti da iPlug2 sono in `tests\SplitAlgorithmTests.cpp`. Da **Deve
 ```bat
 cl /nologo /EHsc /std:c++17 /I . /c tests\SplitAlgorithmTests.cpp /Fo"%TEMP%\SplitAlgorithmTests.obj"
 cl /nologo /EHsc /std:c++17 /I . /c SplitAlgorithm.cpp /Fo"%TEMP%\SplitAlgorithm.obj"
-link /nologo "%TEMP%\SplitAlgorithmTests.obj" "%TEMP%\SplitAlgorithm.obj" /OUT:"%TEMP%\SplitAlgorithmTests.exe"
+cl /nologo /EHsc /std:c++17 /I . /c SmoothedDynamicSplitAlgorithm.cpp /Fo"%TEMP%\SmoothedDynamicSplitAlgorithm.obj"
+link /nologo "%TEMP%\SplitAlgorithmTests.obj" "%TEMP%\SplitAlgorithm.obj" "%TEMP%\SmoothedDynamicSplitAlgorithm.obj" /OUT:"%TEMP%\SplitAlgorithmTests.exe"
 "%TEMP%\SplitAlgorithmTests.exe"
 ```
 
-I test coprono assegnazione sinistra/destra/entrambe, limiti Min/Max, ciclo di rilascio/decadimento e Smooth pari a zero. Il test manuale del routing MIDI nell'host rimane necessario.
+I test coprono entrambe le strategie, assegnazione sinistra/destra/entrambe, limite di spostamento del centro Smooth Dynamic, limiti Min/Max, ciclo di rilascio/decadimento e Smooth pari a zero. Il test manuale del routing MIDI e dell'import/export preset nell'host rimane necessario.

@@ -1,4 +1,5 @@
 #include "SplitAlgorithm.h"
+#include "SmoothedDynamicSplitAlgorithm.h"
 #include "Utils.h"
 
 #include <cassert>
@@ -65,6 +66,40 @@ int main()
   cleanupAlgorithm.Evolve(0.5f, cleanupParameters);
   cleanupAlgorithm.NoteOn(50, cleanupParameters, 0.0f);
   assert(cleanupAlgorithm.SplitPoint() < 60.0f);
+
+  SmoothedDynamicSplitAlgorithm smoothedAlgorithm;
+  smoothedAlgorithm.Reset(63.0f);
+  assert(smoothedAlgorithm.NoteOn(60, parameters, 0.0f) == HandAssignment::Left);
+  assert(std::fabs(smoothedAlgorithm.SplitPoint() - 63.0f) < 0.001f);
+
+  smoothedAlgorithm.Evolve(1.0f, parameters);
+  assert(std::fabs(smoothedAlgorithm.SplitPoint() - 63.5f) < 0.001f);
+  for (int i = 0; i < 10; ++i)
+  {
+    const float previousSplitPoint = smoothedAlgorithm.SplitPoint();
+    smoothedAlgorithm.Evolve(1.0f, parameters);
+    assert(smoothedAlgorithm.SplitPoint() >= previousSplitPoint);
+    assert(smoothedAlgorithm.SplitPoint() - previousSplitPoint <= 0.5f);
+  }
+  assert(smoothedAlgorithm.SplitPoint() < 73.0f);
+  assert(smoothedAlgorithm.HasHeldNotes());
+  smoothedAlgorithm.NoteOff(60);
+  smoothedAlgorithm.Evolve(1.0f, parameters);
+  assert(smoothedAlgorithm.GetActivity()[60] == 0.0f);
+
+  SmoothedDynamicSplitAlgorithm descendingAlgorithm;
+  descendingAlgorithm.Reset(80.0f);
+  descendingAlgorithm.NoteOn(90, parameters, 0.0f);
+  descendingAlgorithm.Evolve(1.0f, parameters);
+  assert(std::fabs(descendingAlgorithm.SplitPoint() - 79.5f) < 0.001f);
+
+  SmoothedDynamicSplitAlgorithm boundedSmoothedAlgorithm;
+  boundedSmoothedAlgorithm.Reset(64.0f);
+  const SplitParameters reversedBoundsParameters{12, 0.1f, 70, 40};
+  boundedSmoothedAlgorithm.NoteOn(64, reversedBoundsParameters, 0.0f);
+  for (int i = 0; i < 20; ++i)
+    boundedSmoothedAlgorithm.Evolve(1.0f, reversedBoundsParameters);
+  assert(boundedSmoothedAlgorithm.SplitPoint() >= 40.0f && boundedSmoothedAlgorithm.SplitPoint() <= 70.0f);
 
   assert(Utils::ComputeSmoothingP(16.0f, 0.0f) == 1.0f);
 }

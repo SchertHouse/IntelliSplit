@@ -5,6 +5,8 @@ IntelliSplit è un processore MIDI basato su iPlug2 che assegna dinamicamente le
 
 Il repository implementa una divisione dinamica anziché una divisione fissa. Mantiene un array da 128 elementi dell'attività della tastiera e ricava i candidati della divisione sinistra/destra dall'attività recente delle note. La qualità musicale dell'algoritmo non può essere confermata senza test dal vivo.
 
+La GUI consente di selezionare a runtime l'algoritmo `Dynamic` o `Smooth Dynamic` e di salvare/importare tutti i parametri in file `.isplitpreset`.
+
 ## Tecnologie
 - C++ con iPlug2.
 - iGraphics di iPlug2 per la GUI desktop.
@@ -31,7 +33,8 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 ## Struttura delle cartelle
 - `IntelliSplit.cpp`: costruttore del plug-in, disposizione UI, callback DSP e routing MIDI.
 - `IntelliSplit.h`: stato del plug-in e ID dei parametri.
-- `SplitAlgorithm.h/.cpp`: interfaccia dell'algoritmo e implementazione corrente indipendente da iPlug2.
+- `SplitAlgorithm.h/.cpp`: interfaccia e implementazione originale `DynamicSplitAlgorithm`, indipendente da iPlug2.
+- `SmoothedDynamicSplitAlgorithm.h/.cpp`: implementazione separata della variante Smooth basata sull'algoritmo originale.
 - `tests/SplitAlgorithmTests.cpp`: test standalone dell'algoritmo.
 - `IBarGraphControl.h`: controllo personalizzato per visualizzare attività e divisione.
 - `ThreadSafeVector.h`: archivio protetto da mutex delle note instradate alle mani.
@@ -46,10 +49,10 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 
 ## Componenti principali
 - `IntelliSplit`: proprietario iPlug2 di UI, parametri e routing MIDI; inoltra le note all'algoritmo.
-- `ISplitAlgorithm` / `DynamicSplitAlgorithm`: API sostituibile e strategia dinamica attualmente selezionata dal codice.
+- `ISplitAlgorithm`: API sostituibile; `DynamicSplitAlgorithm` è la strategia predefinita, `SmoothedDynamicSplitAlgorithm` è selezionabile a runtime e limita i movimenti bruschi del centro.
 - `ThreadSafeVector<uint8_t>`: tiene traccia delle note assegnate a sinistra/destra per il routing.
 - `IBarGraphControl<N_KEY>`: mostra l'attività della tastiera e il marcatore della divisione.
 - `Utils`: calcola un decadimento di tipo esponenziale.
 
 ## Stato del repository
-L'analisi statica è stata completata sui file disponibili. Il worktree era pulito prima dell'aggiunta della documentazione. Nessun file sorgente, build o risorsa è stato modificato in questa fase di analisi. Nessuna build Windows o macOS viene dichiarata verificata.
+La build Windows VST3 Debug x64 e i test standalone dell'algoritmo sono stati eseguiti con esito positivo. La build macOS e il caricamento/routing MIDI in un host reale non sono stati verificati.

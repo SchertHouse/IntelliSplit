@@ -180,4 +180,5 @@ void DynamicSplitAlgorithm::RemoveDynamicNote(std::vector<MidiNote>& notes, Midi
 {
   notes.erase(std::remove(notes.begin(), notes.end(), note), notes.end());
 }
+
 }
