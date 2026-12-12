@@ -277,7 +277,7 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 
 	GetParam(kParamRange)->InitDouble("Hand Reach (ST)", intellisplit::kHandRange, 0., 24., 1., "");
 	GetParam(kAlgorithm)->InitEnum("Split Algorithm", 0, {"Dynamic", "Smooth Dynamic", "Neural"});
-	GetParam(kNeuralLatency)->InitDouble("Neural Latency", 10., 0., 100., 1., "ms");
+	GetParam(kNeuralLatency)->InitDouble("Neural Latency", 12., 0., 100., 1., "ms");
 	GetParam(kGlobalSearch)->InitBool("Global Search", true);
 	mNeuralInferenceWorker.SetGlobalSearchEnabled(true);
 	mSplitAlgorithm->Reset(static_cast<float>(GetParam(kSplit)->Value()));
