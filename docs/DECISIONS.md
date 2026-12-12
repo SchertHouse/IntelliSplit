@@ -29,6 +29,26 @@
 **Stato:** Esistente.
 **Implicazioni:** il decadimento è guidato da `PLUG_FPS` e il reset usa il conteggio dei campioni. Il comportamento può variare con sample rate e pianificazione dei blocchi.
 
+### Decisione: Acquisizione supervisionata fuori dagli algoritmi di split
+**Stato:** Approvata; infrastruttura iniziale implementata.
+**Motivazione:** aggiungere l'apprendimento personalizzato senza alterare `DynamicSplitAlgorithm` o `SmoothedDynamicSplitAlgorithm`.
+**Implicazioni:** `MidiTrainingCapture` riceve Note On/Off e CC64 dal callback MIDI e li etichetta con mano, sessione e timestamp in campioni tramite una coda SPSC a capacità fissa. La UI gestisce sessioni RIGHT/LEFT, export CSV e training nativo asincrono; `MidiTrainingDatasetWorker` estrae feature e addestra fuori dal callback, conservando fino a 20.000 esempi. Il plug-in mantiene compatibilità con modelli ONNX esterni e salva il modello nativo nei preset.
+
+### Decisione: Contratto feature Neural versione 1
+**Stato:** Superato dal contratto versione 2.
+**Motivazione:** mantenere identiche le feature tra acquisizione C++ e training Python, includendo contesto delle note, durata e sustain.
+**Implicazioni:** il contratto storico conteneva 388 valori; i modelli basati su questa versione non sono più caricabili.
+
+### Decisione: Contesto sequenziale e trasposizione Neural versione 2
+**Stato:** Implementato.
+**Motivazione:** usare gli intervalli melodici e il ritmo recente per distinguere le mani anche quando un passaggio viene trasposto.
+**Implicazioni:** 404 feature: 388 contestuali più gli intervalli relativi e i tempi degli ultimi otto Note On. Il worker valuta due storie candidate, una per mano; il training applica trasposizioni casuali fino a ±12 semitoni. Modelli nativi e ONNX devono dichiarare feature v2.
+
+### Decisione: Modelli Neural nativi e ONNX su CPU
+**Stato:** Implementata.
+**Motivazione:** supportare modelli generati nel plug-in e modelli ONNX esportati dal trainer Python, senza dipendere da GPU o inferenze nel callback audio.
+**Implicazioni:** il modello nativo versionato e ONNX condividono il contratto v2 a 404 feature e label order RIGHT,LEFT. L'ONNX richiede input float `[batch, 404]`, output float `[batch, 2]` e metadati feature versione 2; la soglia di confidenza è inclusa nei metadati. ONNX Runtime 1.22.0 viene scaricato dai workflow con controllo SHA256. Un worker CPU asincrono, routing Neural con fallback tradizionale e latenza configurabile sono integrati.
+
 ## Decisioni proposte
 
 ### Proposta: Estrarre il motore MIDI

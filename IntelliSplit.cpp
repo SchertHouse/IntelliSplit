@@ -1,13 +1,17 @@
 #include "IntelliSplit.h"
 #include "IPlug_include_in_plug_src.h"
 #include "IControls.h"
+#include "ILEDControl.h"
 #include "Utils.h"
 
+#include <algorithm>
 #include <atomic>
 #include <cmath>
+#include <cstdio>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
+#include <new>
 #include <string>
 
 using namespace iplug;
@@ -46,7 +50,8 @@ public:
 		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 113.f, mRECT.R - 10.f, mRECT.T + 166.f), 3.f);
 		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 170.f, mRECT.R - 10.f, mRECT.T + 223.f), 3.f);
 		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 227.f, mRECT.R - 10.f, mRECT.T + 263.f), 3.f);
-		g.FillRoundRect(graphSurface, IRECT(mRECT.L + 10.f, mRECT.T + 267.f, mRECT.R - 10.f, mRECT.B - 7.f), 3.f);
+		g.FillRoundRect(surface, IRECT(mRECT.L + 10.f, mRECT.T + 267.f, mRECT.R - 10.f, mRECT.T + 335.f), 3.f);
+		g.FillRoundRect(graphSurface, IRECT(mRECT.L + 10.f, mRECT.T + 339.f, mRECT.R - 10.f, mRECT.B - 7.f), 3.f);
 
 		g.DrawLine(divider, mRECT.L + 10.f, mRECT.T + 111.f, mRECT.R - 10.f, mRECT.T + 111.f);
 		g.DrawLine(divider, mRECT.L + 10.f, mRECT.T + 168.f, mRECT.R - 10.f, mRECT.T + 168.f);
@@ -60,9 +65,9 @@ public:
 		g.DrawText(IText(10.f, muted, nullptr, EAlign::Near, EVAlign::Middle),
 			"SPLIT ALGORITHM", IRECT(mRECT.L + 16.f, mRECT.T + 227.f, mRECT.L + 160.f, mRECT.T + 240.f));
 		g.DrawText(IText(11.f, accent, nullptr, EAlign::Near, EVAlign::Middle),
-			"NOTE ACTIVITY", IRECT(mRECT.L + 16.f, mRECT.T + 267.f, mRECT.L + 125.f, mRECT.T + 284.f));
+			"NOTE ACTIVITY", IRECT(mRECT.L + 16.f, mRECT.T + 339.f, mRECT.L + 125.f, mRECT.T + 356.f));
 		g.DrawText(IText(11.f, muted, nullptr, EAlign::Far, EVAlign::Middle),
-			"128 KEYS", IRECT(mRECT.R - 110.f, mRECT.T + 267.f, mRECT.R - 16.f, mRECT.T + 284.f));
+			"128 KEYS", IRECT(mRECT.R - 110.f, mRECT.T + 339.f, mRECT.R - 16.f, mRECT.T + 356.f));
 	}
 
 	bool IsHit(float, float) const override { return false; }
@@ -94,6 +99,115 @@ public:
 private:
 	bool mPressed = false;
 };
+
+class TrainingStatusControl final : public IControl
+{
+public:
+	TrainingStatusControl(const IRECT& bounds, const intellisplit::MidiTrainingCapture& capture,
+		const intellisplit::MidiTrainingDatasetWorker& worker,
+		const intellisplit::NeuralInferenceWorker& neuralWorker,
+		const std::atomic<std::uint32_t>& scheduleOverflows)
+		: IControl(bounds)
+		, mCapture(capture)
+		, mWorker(worker)
+		, mNeuralWorker(neuralWorker)
+		, mScheduleOverflows(scheduleOverflows)
+	{
+	}
+
+	void Draw(IGraphics& g) override
+	{
+		const IColor color(255, 163, 173, 179);
+		intellisplit::TrainingHand hand = intellisplit::TrainingHand::Right;
+		char status[40] = "IDLE";
+		if (mWorker.HasFailed())
+			std::snprintf(status, sizeof(status), "MEMORY ERROR");
+		else if (mWorker.TrainingState() == intellisplit::DatasetTrainingState::Queued)
+			std::snprintf(status, sizeof(status), "TRAIN QUEUED");
+		else if (mWorker.TrainingState() == intellisplit::DatasetTrainingState::Training)
+			std::snprintf(status, sizeof(status), "TRAIN %u%%", mWorker.TrainingProgress());
+		else if (mWorker.TrainingState() == intellisplit::DatasetTrainingState::Failed)
+			std::snprintf(status, sizeof(status), "TRAIN ERROR");
+		else if (mCapture.IsPaused())
+			std::snprintf(status, sizeof(status), "PAUSED");
+		else if (mCapture.CurrentHand(hand) && mCapture.IsCapturing())
+			std::snprintf(status, sizeof(status), "%s",
+				hand == intellisplit::TrainingHand::Right ? "RIGHT" :
+				hand == intellisplit::TrainingHand::Left ? "LEFT" : "FULL");
+		else if (mWorker.TrainingState() == intellisplit::DatasetTrainingState::Ready)
+			std::snprintf(status, sizeof(status), "MODEL READY");
+
+		char text[128];
+		const char* modelStatus = "ML OFF";
+		switch (mNeuralWorker.ModelStatus())
+		{
+		case intellisplit::NeuralModelStatus::Loading:
+			modelStatus = "ML LOAD";
+			break;
+		case intellisplit::NeuralModelStatus::Ready:
+			modelStatus = "ML READY";
+			break;
+		case intellisplit::NeuralModelStatus::Failed:
+			modelStatus = "ML ERROR";
+			break;
+		default:
+			break;
+		}
+		const std::uint64_t dropped = static_cast<std::uint64_t>(mCapture.DroppedEvents()) +
+			mWorker.DroppedExamples() + mNeuralWorker.DroppedEvents() +
+			mNeuralWorker.DroppedResults() + mScheduleOverflows.load(std::memory_order_relaxed);
+		std::snprintf(text, sizeof(text), "%s | %zu | warn %llu | %s",
+			status, mWorker.ExampleCount(), static_cast<unsigned long long>(dropped), modelStatus);
+		g.DrawText(IText(10.f, color, nullptr, EAlign::Near, EVAlign::Middle), text, mRECT);
+	}
+
+	bool IsHit(float, float) const override { return false; }
+
+private:
+	const intellisplit::MidiTrainingCapture& mCapture;
+	const intellisplit::MidiTrainingDatasetWorker& mWorker;
+	const intellisplit::NeuralInferenceWorker& mNeuralWorker;
+	const std::atomic<std::uint32_t>& mScheduleOverflows;
+};
+}
+
+namespace intellisplit
+{
+class NeuralFallbackLedControl final : public ILEDControl
+{
+public:
+	explicit NeuralFallbackLedControl(const IRECT& bounds)
+		: ILEDControl(bounds, 0.f)
+	{
+	}
+
+	void Pulse(bool timedOut)
+	{
+		mTimedOut = timedOut;
+		ILEDControl::TriggerWithDecay(600);
+	}
+
+	void Draw(IGraphics& g) override
+	{
+		const float intensity = std::clamp(static_cast<float>(GetValue()), 0.f, 1.f);
+		const IRECT lens = mRECT.GetPadded(2.f);
+		g.FillEllipse(IColor(255, 52, 22, 18), mRECT);
+		if (intensity > 0.f)
+		{
+			const int alpha = static_cast<int>(intensity * 255.f);
+			const IColor color = mTimedOut
+				? IColor(alpha, 255, 24, 20)
+				: IColor(alpha, 255, 190, 0);
+			g.FillEllipse(color, lens);
+		}
+		g.DrawEllipse(IColor(255, 12, 14, 16), lens, nullptr, 1.f);
+	}
+
+	bool IsHit(float, float) const override { return false; }
+
+private:
+	bool mTimedOut = true;
+};
 }
 
 IntelliSplit::IntelliSplit(const InstanceInfo& info)
@@ -101,9 +215,15 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 	, mSplitAlgorithms{std::make_unique<intellisplit::DynamicSplitAlgorithm>(),
 		std::make_unique<intellisplit::SmoothedDynamicSplitAlgorithm>()}
 	, mSplitAlgorithm(mSplitAlgorithms[0].get())
+	, mTrainingDatasetWorker(mTrainingCapture)
+	, mNeuralInferenceWorker()
 {
-	for (auto& level : mUISnapshotActivity)
-		level.store(0.0f, std::memory_order_relaxed);
+	for (std::size_t i = 0; i < intellisplit::kNumKeys; ++i)
+	{
+		mUISnapshotActivity[i].store(0.0f, std::memory_order_relaxed);
+		mUISnapshotNeuralLeftActivity[i].store(0.0f, std::memory_order_relaxed);
+		mUISnapshotNeuralRightActivity[i].store(0.0f, std::memory_order_relaxed);
+	}
 
 	GetParam(kParamPSmooth)->InitDouble("Decay Time", 500., 0., 10000., 1., "ms");
 	GetParam(kTimeReset)->InitDouble("Reset", 3000., 0., 10000., 1., "ms");
@@ -122,7 +242,8 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 	GetParam(kButtonGroup)->InitInt("Channel Mode", 0, -1, 1);
 
 	GetParam(kParamRange)->InitDouble("Hand Reach (ST)", intellisplit::kHandRange, 0., 24., 1., "");
-	GetParam(kAlgorithm)->InitEnum("Split Algorithm", 0, {"Dynamic", "Smooth Dynamic"});
+	GetParam(kAlgorithm)->InitEnum("Split Algorithm", 0, {"Dynamic", "Smooth Dynamic", "Neural"});
+	GetParam(kNeuralLatency)->InitDouble("Neural Latency", 10., 0., 100., 1., "ms");
 	mSplitAlgorithm->Reset(static_cast<float>(GetParam(kSplit)->Value()));
 
 #if IPLUG_DSP
@@ -178,30 +299,45 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		const IVStyle buttonStyle = hardwareStyle
 			.WithColor(kPR, IColor(255, 156, 71, 20))
 			.WithValueText(buttonValueText);
+		const IVStyle compactButtonStyle = buttonStyle.WithValueText(
+			IText(10.f, IColor(255, 255, 250, 240), nullptr, EAlign::Center, EVAlign::Middle));
 
 		const float margin = 12.f;
 		const float innerWidth = bounds.W() - 2.f * margin;
-		const float topGap = 4.f;
 		const float topRowY = bounds.T + 44.f;
 		const float knobHeight = 62.f;
 		const float numberHeight = 50.f;
 
 		float controlX = bounds.L + margin;
-		const float minMaxWidth = 56.f;
+		const float minMaxWidth = 44.f;
 		const IRECT minRect = IRECT::MakeXYWH(controlX, topRowY + 6.f, minMaxWidth, numberHeight);
-		controlX = minRect.R + topGap;
-		const IRECT smoothRect = IRECT::MakeXYWH(controlX, topRowY, 72.f, knobHeight);
-		controlX = smoothRect.R + topGap;
-		const IRECT rangeRect = IRECT::MakeXYWH(controlX, topRowY, 104.f, knobHeight);
-		controlX = rangeRect.R + topGap;
-		const IRECT resetRect = IRECT::MakeXYWH(controlX, topRowY, 56.f, knobHeight);
-		controlX = resetRect.R + topGap;
-		const IRECT maxRect = IRECT::MakeXYWH(controlX, topRowY + 6.f, minMaxWidth, numberHeight);
+		controlX = minRect.R + 2.f;
+		const IRECT decayRect = IRECT::MakeXYWH(controlX, topRowY, 72.f, knobHeight);
+		controlX = decayRect.R + 2.f;
+		const IRECT neuralLatencyRect = IRECT::MakeXYWH(controlX, topRowY, 72.f, knobHeight);
+		controlX = neuralLatencyRect.R + 2.f;
+		const IRECT rangeRect = IRECT::MakeXYWH(controlX, topRowY, 72.f, knobHeight);
+		controlX = rangeRect.R + 2.f;
+		const IRECT resetRect = IRECT::MakeXYWH(controlX, topRowY, 44.f, knobHeight);
+		controlX = resetRect.R + 2.f;
+		const IRECT maxRect = IRECT::MakeXYWH(controlX, topRowY + 6.f, 44.f, numberHeight);
+		const IRECT neuralFallbackLedRect = IRECT::MakeXYWH(
+			neuralLatencyRect.R - 14.f, neuralLatencyRect.T + 2.f, 12.f, 12.f);
 
 		pGraphics->AttachControl(new IVNumberBoxControl(minRect, kOutputMin, nullptr, "MIN", numberBoxStyle, true, intellisplit::kDefaultMinimumNote, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
-		auto decayTimeKnob = new IVKnobControl(smoothRect, kParamPSmooth, "DECAY TIME", knobStyle);
+		auto decayTimeKnob = new IVKnobControl(decayRect, kParamPSmooth, "DECAY TIME", knobStyle);
 		decayTimeKnob->SetPointerThickness(3.5f);
+		mDecayTimeControl = decayTimeKnob;
 		pGraphics->AttachControl(decayTimeKnob);
+		auto neuralLatencyKnob = new IVKnobControl(neuralLatencyRect, kNeuralLatency, "NEURAL LATENCY", knobStyle);
+		neuralLatencyKnob->SetPointerThickness(3.5f);
+		mNeuralLatencyControl = neuralLatencyKnob;
+		pGraphics->AttachControl(neuralLatencyKnob);
+		neuralLatencyKnob->Hide(true);
+		auto neuralFallbackLed = new intellisplit::NeuralFallbackLedControl(neuralFallbackLedRect);
+		mNeuralFallbackLedControl = neuralFallbackLed;
+		pGraphics->AttachControl(neuralFallbackLed);
+		neuralFallbackLed->Hide(true);
 		auto handReachKnob = new IVKnobControl(rangeRect, kParamRange, "HAND REACH (ST)", knobStyle);
 		handReachKnob->SetPointerThickness(3.5f);
 		pGraphics->AttachControl(handReachKnob);
@@ -368,7 +504,146 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		});
 		pGraphics->AttachControl(loadPresetButton);
 
-		const float graphY = bounds.T + 285.f;
+		const float trainingY = bounds.T + 269.f;
+		const float trainingButtonGap = 5.f;
+		const float trainingButtonWidth = (innerWidth - 4.f * trainingButtonGap) / 5.f;
+		const float trainingButtonHeight = 19.f;
+		const float exportWidth = 68.f;
+		const IRECT leftCaptureRect = IRECT::MakeXYWH(bounds.L + margin, trainingY,
+			trainingButtonWidth, trainingButtonHeight);
+		const IRECT rightCaptureRect = IRECT::MakeXYWH(leftCaptureRect.R + trainingButtonGap, trainingY,
+			trainingButtonWidth, trainingButtonHeight);
+		const IRECT fullCaptureRect = IRECT::MakeXYWH(rightCaptureRect.R + trainingButtonGap, trainingY,
+			trainingButtonWidth, trainingButtonHeight);
+		const IRECT pauseCaptureRect = IRECT::MakeXYWH(fullCaptureRect.R + trainingButtonGap, trainingY,
+			trainingButtonWidth, trainingButtonHeight);
+		const IRECT stopCaptureRect = IRECT::MakeXYWH(pauseCaptureRect.R + trainingButtonGap, trainingY,
+			trainingButtonWidth, trainingButtonHeight);
+
+		auto leftCaptureButton = new MomentaryButtonControl(leftCaptureRect, EmptyClickActionFunc, "LEFT", buttonStyle);
+		leftCaptureButton->SetActionFunction([this](IControl*) {
+			StartTrainingCapture(intellisplit::TrainingHand::Left);
+		});
+		pGraphics->AttachControl(leftCaptureButton);
+
+		auto rightCaptureButton = new MomentaryButtonControl(rightCaptureRect, EmptyClickActionFunc, "RIGHT", buttonStyle);
+		rightCaptureButton->SetActionFunction([this](IControl*) {
+			StartTrainingCapture(intellisplit::TrainingHand::Right);
+		});
+		pGraphics->AttachControl(rightCaptureButton);
+
+		auto fullCaptureButton = new MomentaryButtonControl(fullCaptureRect, EmptyClickActionFunc, "FULL", buttonStyle);
+		fullCaptureButton->SetActionFunction([this](IControl*) {
+			StartTrainingCapture(intellisplit::TrainingHand::Full);
+		});
+		pGraphics->AttachControl(fullCaptureButton);
+
+		auto pauseCaptureButton = new MomentaryButtonControl(pauseCaptureRect, EmptyClickActionFunc, "PAUSE / RESUME", buttonStyle);
+		mPauseCaptureButton = pauseCaptureButton;
+		pauseCaptureButton->SetActionFunction([this](IControl*) {
+			ToggleTrainingCapturePause();
+		});
+		pGraphics->AttachControl(pauseCaptureButton);
+
+		auto stopCaptureButton = new MomentaryButtonControl(stopCaptureRect, EmptyClickActionFunc, "STOP", buttonStyle);
+		stopCaptureButton->SetActionFunction([this](IControl*) {
+			StopTrainingCapture();
+		});
+		pGraphics->AttachControl(stopCaptureButton);
+
+		const float loadCsvWidth = 68.f;
+		const float modelButtonWidth = 68.f;
+		const IRECT exportDatasetRect = IRECT::MakeXYWH(bounds.L + margin,
+			trainingY + trainingButtonHeight + 3.f, exportWidth, trainingButtonHeight);
+		auto exportDatasetButton = new MomentaryButtonControl(exportDatasetRect, EmptyClickActionFunc, "EXPORT", compactButtonStyle);
+		exportDatasetButton->SetActionFunction([this](IControl* pCaller) {
+			WDL_String fileName("IntelliSplitTraining.csv");
+			WDL_String path;
+			pCaller->GetUI()->PromptForFile(fileName, path, EFileAction::Save, "csv",
+				[this](const WDL_String& selectedFile, const WDL_String&) {
+					if (selectedFile.GetLength())
+						ExportTrainingDataset(selectedFile.Get());
+				});
+		});
+		pGraphics->AttachControl(exportDatasetButton);
+
+		const IRECT clearDatasetRect = IRECT::MakeXYWH(exportDatasetRect.R + trainingButtonGap,
+			exportDatasetRect.T, loadCsvWidth, trainingButtonHeight);
+		auto clearDatasetButton = new MomentaryButtonControl(clearDatasetRect, EmptyClickActionFunc, "CLEAR", compactButtonStyle);
+		clearDatasetButton->SetActionFunction([this](IControl* pCaller) {
+			pCaller->GetUI()->ShowMessageBox(
+				"Clear all captured training examples? Exported CSV files and the loaded model will not be affected.",
+				"IntelliSplit Training", kMB_YESNO, [this](EMsgBoxResult result) {
+					if (result != kYES)
+						return;
+
+					StopTrainingCapture();
+					if (!mTrainingDatasetWorker.ClearExamples())
+					{
+						if (GetUI())
+							GetUI()->ShowMessageBox("Could not clear the training examples.",
+								"IntelliSplit Training", kMB_OK);
+						return;
+					}
+
+					RefreshTrainingStatus();
+					if (GetUI())
+						GetUI()->ShowMessageBox("Captured training examples cleared.",
+							"IntelliSplit Training", kMB_OK);
+				});
+		});
+		pGraphics->AttachControl(clearDatasetButton);
+
+		const IRECT trainModelRect = IRECT::MakeXYWH(clearDatasetRect.R + trainingButtonGap,
+			exportDatasetRect.T, loadCsvWidth, trainingButtonHeight);
+		auto trainModelButton = new MomentaryButtonControl(trainModelRect, EmptyClickActionFunc, "TRAIN", compactButtonStyle);
+		trainModelButton->SetActionFunction([this](IControl*) {
+			StartNativeTraining();
+		});
+		pGraphics->AttachControl(trainModelButton);
+
+		const IRECT loadCsvRect = IRECT::MakeXYWH(trainModelRect.R + trainingButtonGap,
+			exportDatasetRect.T, loadCsvWidth, trainingButtonHeight);
+		auto loadCsvButton = new MomentaryButtonControl(loadCsvRect, EmptyClickActionFunc, "LOAD CSV", compactButtonStyle);
+		loadCsvButton->SetActionFunction([this](IControl* pCaller) {
+			WDL_String fileName;
+			WDL_String path;
+			pCaller->GetUI()->PromptForFile(fileName, path, EFileAction::Open, "csv",
+				[this](const WDL_String& selectedFile, const WDL_String&) {
+					if (selectedFile.GetLength())
+						ImportTrainingDataset(selectedFile.Get());
+				});
+		});
+		pGraphics->AttachControl(loadCsvButton);
+
+		const IRECT loadModelRect = IRECT::MakeXYWH(loadCsvRect.R + trainingButtonGap,
+			exportDatasetRect.T, modelButtonWidth, trainingButtonHeight);
+		auto loadModelButton = new MomentaryButtonControl(loadModelRect, EmptyClickActionFunc, "LOAD MODEL", compactButtonStyle);
+		loadModelButton->SetActionFunction([this](IControl* pCaller) {
+			WDL_String fileName;
+			WDL_String path;
+			pCaller->GetUI()->PromptForFile(fileName, path, EFileAction::Open, "isplitmodel",
+				[this](const WDL_String& selectedFile, const WDL_String&) {
+					if (!selectedFile.GetLength())
+						return;
+
+					std::string error;
+					if (!LoadNeuralModelFile(selectedFile.Get(), error) && GetUI())
+						GetUI()->ShowMessageBox(error.c_str(), "IntelliSplit Neural", kMB_OK);
+					else if (GetUI())
+						GetUI()->ShowMessageBox("Sequence model validated and queued.",
+							"IntelliSplit Neural", kMB_OK);
+				});
+		});
+		pGraphics->AttachControl(loadModelButton);
+
+		const IRECT trainingStatusRect = IRECT::MakeXYWH(bounds.L + margin,
+			exportDatasetRect.B + 3.f, innerWidth, trainingButtonHeight);
+		mTrainingStatusControl = new TrainingStatusControl(trainingStatusRect, mTrainingCapture,
+			mTrainingDatasetWorker, mNeuralInferenceWorker, mNeuralScheduleOverflows);
+		pGraphics->AttachControl(mTrainingStatusControl);
+
+		const float graphY = bounds.T + 357.f;
 		mBarGraphControl = new IBarGraphControl<intellisplit::kNumKeys>(
 			IRECT::MakeXYWH(bounds.L + margin, graphY, innerWidth, bounds.B - graphY - 10.f));
 		pGraphics->AttachControl(mBarGraphControl, kBarGraphControl);
@@ -376,7 +651,10 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		UISnapshot initialSnapshot;
 		std::uint32_t snapshotSequence = 0;
 		if (!ReadUISnapshot(initialSnapshot, snapshotSequence) || snapshotSequence == 0)
+		{
 			initialSnapshot.markerPosition = static_cast<float>(GetParam(kSplit)->Value());
+			initialSnapshot.neuralMode = GetParam(kAlgorithm)->Int() == intellisplit::kNumAlgorithms;
+		}
 		mBarGraphControl->SetSnapshot(initialSnapshot);
 
 		pGraphics->ForAllControlsFunc([this](IControl* pControl) {
@@ -397,6 +675,7 @@ void IntelliSplit::ProcessBlock(sample**, sample**, int nFrames)
 	ApplyPendingUICommands();
 
 	const std::int64_t blockEnd = mCurrentSample + nFrames;
+	DispatchDueNeuralEvents(blockEnd, nFrames);
 	bool publishUISnapshot = false;
 
 	if (mCurrentSample >= mNextEvolveSample)
@@ -407,6 +686,12 @@ void IntelliSplit::ProcessBlock(sample**, sample**, int nFrames)
 		splitParameters.minimumNote = GetParam(kOutputMin)->Int();
 		splitParameters.maximumNote = GetParam(kOutputMax)->Int();
 		mSplitAlgorithm->Evolve(pSmooth, splitParameters);
+		if (mNeuralMode)
+		{
+			const float neuralVisualDecay = Utils::ComputeSmoothingP(
+				static_cast<float>(intellisplit::kUpdateIntervalMs), 10000.f);
+			DecayNeuralVisualization(neuralVisualDecay);
+		}
 		mNextEvolveSample = mCurrentSample + static_cast<std::int64_t>(GetSampleRate() / PLUG_FPS);
 		publishUISnapshot = true;
 	}
@@ -427,6 +712,89 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 {
 	ApplyPendingUICommands();
 
+	int msgType = msg.StatusMsg();
+	const int note = msg.NoteNumber();
+	const int channel = msg.Channel();
+	const int velocity = msg.Velocity();
+	if (msgType == IMidiMsg::kNoteOn && velocity == 0)
+		msgType = IMidiMsg::kNoteOff;
+
+	intellisplit::MidiTrainingEvent trainingEvent;
+	trainingEvent.sampleTime = static_cast<std::uint64_t>(
+		mCurrentSample + std::max<std::int64_t>(0, msg.mOffset));
+	trainingEvent.sampleRate = GetSampleRate();
+	trainingEvent.channel = static_cast<std::uint8_t>(channel);
+	trainingEvent.data1 = static_cast<std::uint8_t>(note);
+	trainingEvent.data2 = static_cast<std::uint8_t>(velocity);
+	bool hasTrainingEvent = false;
+	if (msgType == IMidiMsg::kNoteOn)
+	{
+		trainingEvent.type = intellisplit::MidiTrainingEventType::NoteOn;
+		hasTrainingEvent = true;
+	}
+	else if (msgType == IMidiMsg::kNoteOff)
+	{
+		trainingEvent.type = intellisplit::MidiTrainingEventType::NoteOff;
+		trainingEvent.data2 = 0;
+		hasTrainingEvent = true;
+	}
+	else if (msgType == IMidiMsg::kControlChange &&
+		static_cast<int>(msg.ControlChangeIdx()) == 64)
+	{
+		trainingEvent.type = intellisplit::MidiTrainingEventType::Sustain;
+		trainingEvent.data1 = 64;
+		trainingEvent.data2 = static_cast<std::uint8_t>(msg.ControlChange(msg.ControlChangeIdx()));
+		hasTrainingEvent = true;
+	}
+
+	intellisplit::TrainingHand trainingHand;
+	if (mTrainingCapture.CurrentHand(trainingHand))
+	{
+		if (hasTrainingEvent)
+			mTrainingCapture.TryCapture(trainingEvent);
+		if (trainingHand == intellisplit::TrainingHand::Full)
+			ProcessMidiMsgImmediate(msg);
+		else
+			ProcessMidiMsgImmediate(msg, true, trainingHand);
+		return;
+	}
+
+	if (mNeuralMode)
+	{
+		std::uint32_t requestId = 0;
+		if (msgType == IMidiMsg::kNoteOn)
+		{
+			requestId = mNextNeuralRequestId++;
+			if (requestId == 0)
+				requestId = mNextNeuralRequestId++;
+		}
+
+		bool scheduled = false;
+		if (msgType == IMidiMsg::kNoteOn || msgType == IMidiMsg::kNoteOff)
+		{
+			scheduled = ScheduleNeuralNote(
+				msgType, note, velocity, channel, trainingEvent.sampleTime, requestId);
+		}
+
+		if (hasTrainingEvent)
+		{
+			trainingEvent.sessionId = mNeuralSessionGeneration;
+			mNeuralInferenceWorker.SetResyncMilliseconds(GetParam(kTimeReset)->Value());
+			mNeuralInferenceWorker.SubmitEvent(trainingEvent, requestId);
+		}
+		if (scheduled)
+			return;
+	}
+
+	ProcessMidiMsgImmediate(msg);
+}
+
+void IntelliSplit::ProcessMidiMsgImmediate(
+	const IMidiMsg& msg,
+	bool hasNeuralDecision,
+	intellisplit::TrainingHand neuralHand,
+	bool updateFallbackState)
+{
 	int msgType = msg.StatusMsg();
 	const int note = msg.NoteNumber();
 	const auto midiNote = static_cast<intellisplit::MidiNote>(note);
@@ -452,8 +820,15 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 		splitParameters.range = static_cast<int>(GetParam(kParamRange)->Value());
 		splitParameters.minimumNote = GetParam(kOutputMin)->Int();
 		splitParameters.maximumNote = GetParam(kOutputMax)->Int();
-		const auto assignment = mSplitAlgorithm->NoteOn(midiNote, splitParameters, pSmooth);
-		PublishUISnapshot();
+		const auto assignment = hasNeuralDecision
+			? (neuralHand == intellisplit::TrainingHand::Left
+				? intellisplit::HandAssignment::Left
+				: intellisplit::HandAssignment::Right)
+			: mSplitAlgorithm->NoteOn(midiNote, splitParameters, pSmooth);
+		if (hasNeuralDecision && updateFallbackState)
+			mSplitAlgorithm->NoteOn(midiNote, splitParameters, pSmooth);
+		if (!hasNeuralDecision)
+			PublishUISnapshot();
 		const int splitType = GetParam(kButtonGroup)->Value();
 
 		if (assignment == intellisplit::HandAssignment::Both)
@@ -465,6 +840,7 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 				if (transposedNote >= 0) {
 					outMsgR.MakeNoteOnMsg(transposedNote, velocity, msg.mOffset, outCh2);
 					mRightNotes.push_back(midiNote);
+					RecordNeuralVisualizationNoteOn(note, false);
 					SendMidiMsg(outMsgR);
 				}
 			}
@@ -474,6 +850,7 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 				if (transposedNote >= 0) {
 					outMsgL.MakeNoteOnMsg(transposedNote, velocity, msg.mOffset, outCh1);
 					mLeftNotes.push_back(midiNote);
+					RecordNeuralVisualizationNoteOn(note, true);
 					SendMidiMsg(outMsgL);
 				}
 			}
@@ -486,9 +863,15 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 				const int outCh = leftHand ? outCh1 : outCh2;
 				outMsg.MakeNoteOnMsg(transposedNote, velocity, msg.mOffset, outCh);
 				if (leftHand)
+				{
 					mLeftNotes.push_back(midiNote);
+					RecordNeuralVisualizationNoteOn(note, true);
+				}
 				else
+				{
 					mRightNotes.push_back(midiNote);
+					RecordNeuralVisualizationNoteOn(note, false);
+				}
 				SendMidiMsg(outMsg);
 			}
 		}
@@ -498,6 +881,7 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 	{
 		if (mLeftNotes.contains(midiNote))
 		{
+			RecordNeuralVisualizationNoteOff(note, true);
 			const int noteTransA = TransposeNoteByOctaves(note, GetParam(kOutputTrasSx)->Int());
 			if (noteTransA >= 0)
 			{
@@ -509,6 +893,7 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 
 		if (mRightNotes.contains(midiNote))
 		{
+			RecordNeuralVisualizationNoteOff(note, false);
 			const int noteTransB = TransposeNoteByOctaves(note, GetParam(kOutputTrasDx)->Int());
 			if (noteTransB >= 0)
 			{
@@ -518,7 +903,10 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 			mRightNotes.remove_value(midiNote);
 		}
 
-		mSplitAlgorithm->NoteOff(midiNote);
+		intellisplit::TrainingHand trainingHand;
+		if (!mTrainingCapture.CurrentHand(trainingHand) ||
+			trainingHand == intellisplit::TrainingHand::Full)
+			mSplitAlgorithm->NoteOff(midiNote);
 
 		mResetDeadlineSample = mCurrentSample + static_cast<std::int64_t>((GetParam(kTimeReset)->Value() / 1000.0) * GetSampleRate());
 		break;
@@ -554,6 +942,15 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 			outMsg.MakeControlChangeMsg(cc, val, channel, msg.mOffset);
 			SendMidiMsg(outMsg);
 			mAllNotesOffFromUI.store(false);
+			break;
+		}
+
+		intellisplit::TrainingHand trainingHand;
+		if (static_cast<int>(cc) == 64 && mTrainingCapture.CurrentHand(trainingHand))
+		{
+			const int trainingChannel = trainingHand == intellisplit::TrainingHand::Left ? outCh1 : outCh2;
+			outMsg.MakeControlChangeMsg(cc, val, trainingChannel, msg.mOffset);
+			SendMidiMsg(outMsg);
 			break;
 		}
 
@@ -611,6 +1008,133 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 	}
 }
 
+bool IntelliSplit::ScheduleNeuralNote(
+	int msgType,
+	int note,
+	int velocity,
+	int channel,
+	std::uint64_t sampleTime,
+	std::uint32_t requestId)
+{
+	const double sampleRate = GetSampleRate();
+	const double latencyMilliseconds = GetParam(kNeuralLatency)->Value();
+	const std::uint64_t latencySamples = sampleRate > 0.0
+		? static_cast<std::uint64_t>(latencyMilliseconds * sampleRate / 1000.0)
+		: 0;
+
+	const auto flushPending = [this]()
+	{
+		while (mNeuralScheduleCount > 0)
+		{
+			const ScheduledNeuralEvent pending = mNeuralSchedule[mNeuralScheduleHead];
+			mNeuralScheduleHead = (mNeuralScheduleHead + 1) % kNeuralScheduleCapacity;
+			--mNeuralScheduleCount;
+
+			if (pending.noteOn && !pending.hasResult)
+				SignalNeuralFallbackTimeout();
+
+			IMidiMsg pendingMsg;
+			if (pending.noteOn)
+				pendingMsg.MakeNoteOnMsg(pending.note, pending.velocity, 0, pending.channel);
+			else
+				pendingMsg.MakeNoteOffMsg(pending.note, 0, pending.channel);
+			ProcessMidiMsgImmediate(pendingMsg, pending.noteOn && pending.hasClassification,
+				pending.hand, pending.noteOn && pending.hasClassification);
+		}
+	};
+
+	if (latencySamples == 0)
+	{
+		if (msgType == IMidiMsg::kNoteOn)
+			SignalNeuralFallbackTimeout();
+		flushPending();
+		return false;
+	}
+
+	if (mNeuralScheduleCount == kNeuralScheduleCapacity)
+	{
+		mNeuralScheduleOverflows.fetch_add(1, std::memory_order_relaxed);
+		DrainNeuralResults();
+		flushPending();
+	}
+
+	const std::size_t tail = (mNeuralScheduleHead + mNeuralScheduleCount) % kNeuralScheduleCapacity;
+	ScheduledNeuralEvent& scheduled = mNeuralSchedule[tail];
+	scheduled.dueSample = sampleTime + latencySamples;
+	if (mNeuralScheduleCount > 0)
+	{
+		const std::size_t previousTail =
+			(mNeuralScheduleHead + mNeuralScheduleCount - 1) % kNeuralScheduleCapacity;
+		scheduled.dueSample = std::max(scheduled.dueSample, mNeuralSchedule[previousTail].dueSample);
+	}
+	scheduled.requestId = requestId;
+	scheduled.channel = static_cast<std::uint8_t>(channel);
+	scheduled.note = static_cast<std::uint8_t>(note);
+	scheduled.velocity = static_cast<std::uint8_t>(velocity);
+	scheduled.noteOn = msgType == IMidiMsg::kNoteOn;
+	scheduled.hasResult = false;
+	scheduled.hasClassification = false;
+	scheduled.hand = intellisplit::TrainingHand::Right;
+	++mNeuralScheduleCount;
+	return true;
+}
+
+void IntelliSplit::DrainNeuralResults()
+{
+	intellisplit::NeuralInferenceResult result;
+	while (mNeuralInferenceWorker.TryPopResult(result))
+	{
+		for (std::size_t offset = 0; offset < mNeuralScheduleCount; ++offset)
+		{
+			const std::size_t index = (mNeuralScheduleHead + offset) % kNeuralScheduleCapacity;
+			ScheduledNeuralEvent& scheduled = mNeuralSchedule[index];
+			if (scheduled.noteOn && scheduled.requestId == result.requestId)
+			{
+				scheduled.hasResult = true;
+				scheduled.hasClassification = result.classified;
+				scheduled.hand = result.hand;
+				if (result.inferenceCompleted && !result.classified)
+					mPendingNeuralIndicator.store(NeuralIndicatorEvent::Uncertain, std::memory_order_release);
+				break;
+			}
+		}
+	}
+}
+
+void IntelliSplit::DispatchDueNeuralEvents(std::int64_t blockEnd, int nFrames)
+{
+	DrainNeuralResults();
+	while (mNeuralScheduleCount > 0)
+	{
+		const ScheduledNeuralEvent scheduled = mNeuralSchedule[mNeuralScheduleHead];
+		if (scheduled.dueSample >= static_cast<std::uint64_t>(std::max<std::int64_t>(0, blockEnd)))
+			return;
+
+		mNeuralScheduleHead = (mNeuralScheduleHead + 1) % kNeuralScheduleCapacity;
+		--mNeuralScheduleCount;
+
+		if (scheduled.noteOn && !scheduled.hasResult)
+			SignalNeuralFallbackTimeout();
+
+		const std::int64_t dueSample = static_cast<std::int64_t>(scheduled.dueSample);
+		const int offset = static_cast<int>(std::clamp<std::int64_t>(
+			dueSample - mCurrentSample, 0, std::max(0, nFrames - 1)));
+		IMidiMsg msg;
+		if (scheduled.noteOn)
+			msg.MakeNoteOnMsg(scheduled.note, scheduled.velocity, offset, scheduled.channel);
+		else
+			msg.MakeNoteOffMsg(scheduled.note, offset, scheduled.channel);
+		ProcessMidiMsgImmediate(msg, scheduled.noteOn && scheduled.hasClassification,
+			scheduled.hand, scheduled.noteOn && scheduled.hasClassification);
+	}
+}
+
+void IntelliSplit::SignalNeuralFallbackTimeout() noexcept
+{
+	if (mNeuralInferenceWorker.ModelStatus() == intellisplit::NeuralModelStatus::Ready)
+		mPendingNeuralIndicator.store(NeuralIndicatorEvent::Timeout, std::memory_order_release);
+}
+
 void IntelliSplit::OnParamChange(int paramIdx, EParamSource source, int sampleOffset)
 {
 	if (paramIdx == kSplit)
@@ -628,9 +1152,14 @@ void IntelliSplit::PublishUISnapshot()
 
 	const auto& activity = mSplitAlgorithm->GetActivity();
 	for (std::size_t i = 0; i < activity.size(); ++i)
+	{
 		mUISnapshotActivity[i].store(activity[i], std::memory_order_relaxed);
+		mUISnapshotNeuralLeftActivity[i].store(mNeuralLeftActivity[i], std::memory_order_relaxed);
+		mUISnapshotNeuralRightActivity[i].store(mNeuralRightActivity[i], std::memory_order_relaxed);
+	}
 
 	mUISnapshotSplitPoint.store(mSplitAlgorithm->SplitPoint(), std::memory_order_relaxed);
+	mUISnapshotNeuralMode.store(mNeuralMode, std::memory_order_relaxed);
 	mUISnapshotSequence.fetch_add(1, std::memory_order_release);
 }
 
@@ -641,9 +1170,14 @@ bool IntelliSplit::ReadUISnapshot(UISnapshot& snapshot, std::uint32_t& sequence)
 		return false;
 
 	for (std::size_t i = 0; i < snapshot.levels.size(); ++i)
+	{
 		snapshot.levels[i] = mUISnapshotActivity[i].load(std::memory_order_relaxed);
+		snapshot.leftHandLevels[i] = mUISnapshotNeuralLeftActivity[i].load(std::memory_order_relaxed);
+		snapshot.rightHandLevels[i] = mUISnapshotNeuralRightActivity[i].load(std::memory_order_relaxed);
+	}
 
 	snapshot.markerPosition = mUISnapshotSplitPoint.load(std::memory_order_relaxed);
+	snapshot.neuralMode = mUISnapshotNeuralMode.load(std::memory_order_relaxed);
 	std::atomic_thread_fence(std::memory_order_acquire);
 
 	const std::uint32_t after = mUISnapshotSequence.load(std::memory_order_acquire);
@@ -654,6 +1188,48 @@ bool IntelliSplit::ReadUISnapshot(UISnapshot& snapshot, std::uint32_t& sequence)
 	return true;
 }
 
+void IntelliSplit::DecayNeuralVisualization(float p) noexcept
+{
+	for (std::size_t note = 0; note < intellisplit::kNumKeys; ++note)
+	{
+		if (!mNeuralLeftHeldNotes[note])
+			mNeuralLeftActivity[note] = Utils::Smooth(mNeuralLeftActivity[note], 0.f, p);
+		if (!mNeuralRightHeldNotes[note])
+			mNeuralRightActivity[note] = Utils::Smooth(mNeuralRightActivity[note], 0.f, p);
+	}
+}
+
+void IntelliSplit::RecordNeuralVisualizationNoteOn(int note, bool leftHand) noexcept
+{
+	if (!mNeuralMode || note < 0 || note >= intellisplit::kNumKeys)
+		return;
+
+	auto& heldNotes = leftHand ? mNeuralLeftHeldNotes[static_cast<std::size_t>(note)]
+		: mNeuralRightHeldNotes[static_cast<std::size_t>(note)];
+	auto& activity = leftHand ? mNeuralLeftActivity[static_cast<std::size_t>(note)]
+		: mNeuralRightActivity[static_cast<std::size_t>(note)];
+	heldNotes = true;
+	activity = 1.f;
+}
+
+void IntelliSplit::RecordNeuralVisualizationNoteOff(int note, bool leftHand) noexcept
+{
+	if (!mNeuralMode || note < 0 || note >= intellisplit::kNumKeys)
+		return;
+
+	auto& heldNotes = leftHand ? mNeuralLeftHeldNotes[static_cast<std::size_t>(note)]
+		: mNeuralRightHeldNotes[static_cast<std::size_t>(note)];
+	heldNotes = false;
+}
+
+void IntelliSplit::ResetNeuralVisualization() noexcept
+{
+	mNeuralLeftActivity.fill(0.f);
+	mNeuralRightActivity.fill(0.f);
+	mNeuralLeftHeldNotes.fill(0);
+	mNeuralRightHeldNotes.fill(0);
+}
+
 void IntelliSplit::ApplyPendingUICommands()
 {
 	if (mCancelResetRequested.exchange(false, std::memory_order_acq_rel))
@@ -661,11 +1237,15 @@ void IntelliSplit::ApplyPendingUICommands()
 
 	const int requestedAlgorithm = mPendingAlgorithmIndex.exchange(-1, std::memory_order_acq_rel);
 	const bool presetLoadPending = mPresetLoadPending.exchange(false, std::memory_order_acq_rel);
+	const bool trainingRoutingResetPending =
+		mTrainingRoutingResetPending.exchange(false, std::memory_order_acq_rel);
 	const bool requestedAlgorithmIsValid =
-		requestedAlgorithm >= 0 && requestedAlgorithm < intellisplit::kNumAlgorithms;
-	const bool algorithmChanged = requestedAlgorithmIsValid &&
+		requestedAlgorithm >= 0 && requestedAlgorithm < intellisplit::kNumAlgorithmModes;
+	const bool requestedNeuralMode = requestedAlgorithm == intellisplit::kNumAlgorithms;
+	const bool neuralModeChanged = requestedAlgorithmIsValid && requestedNeuralMode != mNeuralMode;
+	const bool algorithmChanged = requestedAlgorithmIsValid && !requestedNeuralMode &&
 		mSplitAlgorithm != mSplitAlgorithms[static_cast<std::size_t>(requestedAlgorithm)].get();
-	if (!algorithmChanged && !presetLoadPending)
+	if (!algorithmChanged && !neuralModeChanged && !presetLoadPending && !trainingRoutingResetPending)
 		return;
 
 	const bool hadHeldNotes = mSplitAlgorithm->HasHeldNotes() || mLeftNotes.size() > 0 || mRightNotes.size() > 0;
@@ -693,10 +1273,212 @@ void IntelliSplit::ApplyPendingUICommands()
 		SendMidiMsg(allNotesOff);
 	}
 
-	if (algorithmChanged)
+	if (requestedAlgorithmIsValid && !requestedNeuralMode)
 		mSplitAlgorithm = mSplitAlgorithms[static_cast<std::size_t>(requestedAlgorithm)].get();
+	if (neuralModeChanged)
+	{
+		mNeuralMode = requestedNeuralMode;
+		++mNeuralSessionGeneration;
+		mNeuralScheduleHead = 0;
+		mNeuralScheduleCount = 0;
+	}
+	if (trainingRoutingResetPending || presetLoadPending)
+	{
+		++mNeuralSessionGeneration;
+		mNeuralScheduleHead = 0;
+		mNeuralScheduleCount = 0;
+	}
+	if (neuralModeChanged || trainingRoutingResetPending || presetLoadPending)
+		ResetNeuralVisualization();
 	mSplitAlgorithm->Reset(static_cast<float>(GetParam(kSplit)->Value()));
 	PublishUISnapshot();
+}
+
+void IntelliSplit::StartTrainingCapture(intellisplit::TrainingHand hand)
+{
+	const intellisplit::DatasetTrainingState trainingState = mTrainingDatasetWorker.TrainingState();
+	if (trainingState == intellisplit::DatasetTrainingState::Queued ||
+		trainingState == intellisplit::DatasetTrainingState::Training)
+	{
+		if (GetUI())
+			GetUI()->ShowMessageBox("Wait for training to finish before starting another capture.",
+				"IntelliSplit Training", kMB_OK);
+		return;
+	}
+
+	intellisplit::TrainingHand previousHand;
+	const bool wasFullCapture =
+		mTrainingCapture.CurrentHand(previousHand) &&
+		previousHand == intellisplit::TrainingHand::Full;
+	mTrainingCapture.Stop();
+	if (wasFullCapture && hand != intellisplit::TrainingHand::Full)
+		mPendingAlgorithmIndex.store(GetParam(kAlgorithm)->Int(), std::memory_order_release);
+	if (!mTrainingCapture.Begin(hand))
+	{
+		if (GetUI())
+			GetUI()->ShowMessageBox("Could not start the training capture.", "IntelliSplit Training", kMB_OK);
+		return;
+	}
+
+	if (hand == intellisplit::TrainingHand::Full)
+		mPendingAlgorithmIndex.store(1, std::memory_order_release);
+	mTrainingRoutingResetPending.store(true, std::memory_order_release);
+	RefreshTrainingStatus();
+}
+
+void IntelliSplit::ToggleTrainingCapturePause()
+{
+	if (!mTrainingCapture.Pause() && !mTrainingCapture.Resume())
+	{
+		if (GetUI())
+			GetUI()->ShowMessageBox("Start a RIGHT, LEFT or FULL capture before pausing.", "IntelliSplit Training", kMB_OK);
+		return;
+	}
+
+	RefreshTrainingStatus();
+}
+
+void IntelliSplit::StopTrainingCapture()
+{
+	intellisplit::TrainingHand trainingHand;
+	const bool wasFullCapture =
+		mTrainingCapture.CurrentHand(trainingHand) &&
+		trainingHand == intellisplit::TrainingHand::Full;
+	mTrainingCapture.Stop();
+	if (wasFullCapture)
+		mPendingAlgorithmIndex.store(GetParam(kAlgorithm)->Int(), std::memory_order_release);
+	mTrainingRoutingResetPending.store(true, std::memory_order_release);
+	RefreshTrainingStatus();
+}
+
+void IntelliSplit::StartNativeTraining()
+{
+	StopTrainingCapture();
+	std::string error;
+	if (!mTrainingDatasetWorker.RequestTraining(error))
+	{
+		if (GetUI())
+			GetUI()->ShowMessageBox(error.c_str(), "IntelliSplit Training", kMB_OK);
+		return;
+	}
+	RefreshTrainingStatus();
+}
+
+void IntelliSplit::ExportTrainingDataset(const char* path)
+{
+	std::string error;
+	if (!mTrainingDatasetWorker.ExportCsv(path, error))
+	{
+		if (GetUI())
+			GetUI()->ShowMessageBox(error.c_str(), "IntelliSplit Training", kMB_OK);
+		return;
+	}
+
+	if (GetUI())
+		GetUI()->ShowMessageBox("Training CSV exported.", "IntelliSplit Training", kMB_OK);
+}
+
+void IntelliSplit::ImportTrainingDataset(const char* path)
+{
+	std::string error;
+	if (!mTrainingDatasetWorker.ImportCsv(path, error))
+	{
+		if (GetUI())
+			GetUI()->ShowMessageBox(error.c_str(), "IntelliSplit Training", kMB_OK);
+		return;
+	}
+
+	RefreshTrainingStatus();
+	if (GetUI())
+		GetUI()->ShowMessageBox("Sequence CSV loaded. Press TRAIN to build the model.",
+			"IntelliSplit Training", kMB_OK);
+}
+
+void IntelliSplit::RefreshTrainingStatus()
+{
+	if (mPauseCaptureButton)
+		mPauseCaptureButton->SetLabelStr(
+			mTrainingCapture.IsPaused() ? "RESUME" : "PAUSE");
+	if (mTrainingStatusControl)
+		mTrainingStatusControl->SetDirty(false);
+}
+
+void IntelliSplit::UpdateNeuralControls()
+{
+	const bool neuralSelected = GetParam(kAlgorithm)->Int() == intellisplit::kNumAlgorithms;
+	if (mDecayTimeControl)
+		mDecayTimeControl->SetDirty(false);
+	if (mNeuralLatencyControl)
+	{
+		mNeuralLatencyControl->Hide(!neuralSelected);
+		mNeuralLatencyControl->SetDirty(false);
+	}
+	if (mNeuralFallbackLedControl)
+	{
+		mNeuralFallbackLedControl->Hide(!neuralSelected);
+		mNeuralFallbackLedControl->SetDirty(false);
+	}
+}
+
+bool IntelliSplit::LoadNeuralModelFile(const char* path, std::string& error)
+{
+	constexpr std::uint64_t kMaxModelBytes = 64u * 1024u * 1024u;
+	if (!path || !path[0])
+	{
+		error = "No sequence model path was selected.";
+		return false;
+	}
+
+	try
+	{
+		std::ifstream input(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
+		if (!input)
+		{
+			error = "Could not open the sequence model file.";
+			return false;
+		}
+
+		const std::streamoff fileSize = input.tellg();
+		if (fileSize <= 0 || static_cast<std::uint64_t>(fileSize) > kMaxModelBytes)
+		{
+			error = "The sequence model must be between 1 byte and 64 MiB.";
+			return false;
+		}
+
+		std::vector<std::uint8_t> modelBytes(static_cast<std::size_t>(fileSize));
+		input.seekg(0, std::ios::beg);
+		input.read(reinterpret_cast<char*>(modelBytes.data()), fileSize);
+		if (!input || input.gcount() != fileSize)
+		{
+			error = "Reading the sequence model file failed.";
+			return false;
+		}
+
+		intellisplit::NeuralSequenceModel sequenceModel;
+		if (!intellisplit::DeserializeNeuralSequenceModel(
+			modelBytes.data(), modelBytes.size(), sequenceModel, error))
+			return false;
+
+		mNeuralModelBytes = modelBytes;
+		if (!mNeuralInferenceWorker.RequestModelLoad(std::move(modelBytes)))
+		{
+			error = "Could not queue the sequence model for loading.";
+			return false;
+		}
+
+		error.clear();
+		return true;
+	}
+	catch (const std::filesystem::filesystem_error&)
+	{
+		error = "The sequence model path is invalid or inaccessible.";
+		return false;
+	}
+	catch (const std::bad_alloc&)
+	{
+		error = "Not enough memory to load the sequence model.";
+		return false;
+	}
 }
 
 void IntelliSplit::UpdateChannelModeButtons()
@@ -719,11 +1501,11 @@ bool IntelliSplit::SavePresetFile(const char* path) const
 	if (!path || !path[0])
 		return false;
 
-	std::ofstream preset(std::filesystem::u8path(path), std::ios::out | std::ios::trunc);
+	std::ofstream preset(std::filesystem::u8path(path), std::ios::out | std::ios::binary | std::ios::trunc);
 	if (!preset)
 		return false;
 
-	preset << "INTELLISPLIT_PRESET 1\n" << std::setprecision(17);
+	preset << "INTELLISPLIT_PRESET 2\n" << std::setprecision(17);
 	for (int paramIdx = 1; paramIdx < kNumParams; ++paramIdx)
 	{
 		if (paramIdx == kBarGraphControl)
@@ -731,6 +1513,11 @@ bool IntelliSplit::SavePresetFile(const char* path) const
 		preset << paramIdx << ' ' << GetParam(paramIdx)->Value() << '\n';
 	}
 
+	preset << "MODEL_BYTES " << mNeuralModelBytes.size() << '\n';
+	if (!mNeuralModelBytes.empty())
+		preset.write(reinterpret_cast<const char*>(mNeuralModelBytes.data()),
+			static_cast<std::streamsize>(mNeuralModelBytes.size()));
+	preset.flush();
 	return preset.good();
 }
 
@@ -739,17 +1526,20 @@ bool IntelliSplit::LoadPresetFile(const char* path)
 	if (!path || !path[0])
 		return false;
 
-	std::ifstream preset(std::filesystem::u8path(path));
+	std::ifstream preset(std::filesystem::u8path(path), std::ios::binary);
 	if (!preset)
 		return false;
 
 	std::string signature;
 	int version = 0;
-	if (!(preset >> signature >> version) || signature != "INTELLISPLIT_PRESET" || version != 1)
+	if (!(preset >> signature >> version) || signature != "INTELLISPLIT_PRESET" ||
+		(version != 1 && version != 2))
 		return false;
 
 	std::array<double, kNumParams> values{};
-	for (int paramIdx = 1; paramIdx < kNumParams; ++paramIdx)
+	values[kNeuralLatency] = 10.0;
+	const int lastParamIdx = version == 1 ? kAlgorithm : kNumParams - 1;
+	for (int paramIdx = 1; paramIdx <= lastParamIdx; ++paramIdx)
 	{
 		if (paramIdx == kBarGraphControl)
 			continue;
@@ -763,17 +1553,81 @@ bool IntelliSplit::LoadPresetFile(const char* path)
 		values[static_cast<std::size_t>(paramIdx)] = value;
 	}
 
-	std::string trailingData;
-	if (preset >> trailingData)
+	std::vector<std::uint8_t> modelBytes;
+	if (version == 2)
+	{
+		constexpr std::uint64_t kMaxModelBytes = 64u * 1024u * 1024u;
+		std::string modelMarker;
+		std::uint64_t modelSize = 0;
+		if (!(preset >> modelMarker >> modelSize) || modelMarker != "MODEL_BYTES" ||
+			modelSize > kMaxModelBytes)
+			return false;
+
+		char newline = 0;
+		if (!preset.get(newline) || newline != '\n')
+			return false;
+
+		try
+		{
+			modelBytes.resize(static_cast<std::size_t>(modelSize));
+		}
+		catch (const std::bad_alloc&)
+		{
+			return false;
+		}
+		if (modelSize > 0)
+		{
+			preset.read(reinterpret_cast<char*>(modelBytes.data()),
+				static_cast<std::streamsize>(modelBytes.size()));
+			if (!preset || static_cast<std::uint64_t>(preset.gcount()) != modelSize)
+				return false;
+
+			try
+			{
+				intellisplit::NeuralSequenceModel sequenceModel;
+				std::string modelError;
+				if (!intellisplit::DeserializeNeuralSequenceModel(
+					modelBytes.data(), modelBytes.size(), sequenceModel, modelError))
+					return false;
+			}
+			catch (const std::bad_alloc&)
+			{
+				return false;
+			}
+		}
+
+		char trailingByte = 0;
+		if (preset.get(trailingByte) || !preset.eof())
+			return false;
+	}
+	else
+	{
+		std::string trailingData;
+		if (preset >> trailingData || !preset.eof())
+			return false;
+	}
+
+	std::vector<std::uint8_t> workerModelBytes;
+	try
+	{
+		workerModelBytes = modelBytes;
+	}
+	catch (const std::bad_alloc&)
+	{
 		return false;
-	if (!preset.eof())
-		return false;
+	}
 
 	IMidiMsg allNotesOff;
 	allNotesOff.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, GetParam(kOutputChannelSx)->Int() - 1);
 	SendMidiMsgFromUI(allNotesOff);
 	allNotesOff.MakeControlChangeMsg(IMidiMsg::kAllNotesOff, 0, GetParam(kOutputChannelDx)->Int() - 1);
 	SendMidiMsgFromUI(allNotesOff);
+
+	mNeuralModelBytes = std::move(modelBytes);
+	if (workerModelBytes.empty())
+		mNeuralInferenceWorker.RequestModelClear();
+	else
+		mNeuralInferenceWorker.RequestModelLoad(std::move(workerModelBytes));
 
 	for (int paramIdx = 1; paramIdx < kNumParams; ++paramIdx)
 	{
@@ -791,11 +1645,13 @@ void IntelliSplit::OnRestoreState()
 {
 	Plugin::OnRestoreState();
 	UpdateChannelModeButtons();
+	UpdateNeuralControls();
 }
 
 void IntelliSplit::OnUIOpen()
 {
 	mNeedsUISnapshot = true;
+	UpdateNeuralControls();
 	Plugin::OnUIOpen();
 }
 
@@ -821,6 +1677,12 @@ void IntelliSplit::SendAllNotesOffFromUI(int channel)
 void IntelliSplit::OnUIClose()
 {
 	mBarGraphControl = nullptr;
+	mTrainingStatusControl = nullptr;
+	mPauseCaptureButton = nullptr;
+	mDecayTimeControl = nullptr;
+	mNeuralLatencyControl = nullptr;
+	mNeuralFallbackLedControl = nullptr;
+	mPendingNeuralIndicator.store(NeuralIndicatorEvent::None, std::memory_order_release);
 	mLeftModeButton = nullptr;
 	mMixModeButton = nullptr;
 	mRightModeButton = nullptr;
@@ -830,13 +1692,90 @@ void IntelliSplit::OnUIClose()
 
 void IntelliSplit::OnIdle()
 {
+	RefreshTrainingStatus();
+	UpdateNeuralControls();
+	const NeuralIndicatorEvent indicator =
+		mPendingNeuralIndicator.exchange(NeuralIndicatorEvent::None, std::memory_order_acq_rel);
+	if (mNeuralFallbackLedControl && indicator != NeuralIndicatorEvent::None)
+		mNeuralFallbackLedControl->Pulse(indicator == NeuralIndicatorEvent::Timeout);
+	std::vector<std::uint8_t> trainedModelBytes;
+	intellisplit::DatasetTrainingMetrics trainingMetrics;
+	bool trainingSucceeded = false;
+	std::string trainingError;
+	if (mTrainingDatasetWorker.TakeTrainingResult(
+		trainedModelBytes, trainingMetrics, trainingSucceeded, trainingError))
+	{
+		if (!trainingSucceeded)
+		{
+			if (GetUI())
+				GetUI()->ShowMessageBox(trainingError.c_str(), "IntelliSplit Training", kMB_OK);
+		}
+		else
+		{
+			std::string modelError;
+			std::vector<std::uint8_t> presetModelBytes;
+			try
+			{
+				intellisplit::NeuralSequenceModel sequenceModel;
+				if (!intellisplit::DeserializeNeuralSequenceModel(
+					trainedModelBytes.data(), trainedModelBytes.size(), sequenceModel, modelError))
+				{
+					if (GetUI())
+						GetUI()->ShowMessageBox(modelError.c_str(), "IntelliSplit Training", kMB_OK);
+				}
+				else
+				{
+					presetModelBytes = trainedModelBytes;
+					if (!mNeuralInferenceWorker.RequestModelLoad(std::move(trainedModelBytes)))
+					{
+						if (GetUI())
+							GetUI()->ShowMessageBox("Could not queue the trained model for loading.",
+								"IntelliSplit Training", kMB_OK);
+					}
+					else
+					{
+						mNeuralModelBytes = std::move(presetModelBytes);
+						char message[320];
+						std::snprintf(message, sizeof(message),
+							"Sequence model trained and queued.\nTemplates: %zu; FULL target: %zu notes.\nAlignment: %.1f%%.",
+							trainingMetrics.trainingExamples, trainingMetrics.validationExamples,
+							trainingMetrics.accuracy * 100.0f);
+						if (GetUI())
+							GetUI()->ShowMessageBox(message, "IntelliSplit Training", kMB_OK);
+					}
+				}
+			}
+			catch (const std::bad_alloc&)
+			{
+				if (GetUI())
+					GetUI()->ShowMessageBox("Not enough memory to activate the trained model.",
+						"IntelliSplit Training", kMB_OK);
+			}
+		}
+	}
+
+	const auto modelStatus = mNeuralInferenceWorker.ModelStatus();
+	if (modelStatus != mLastNeuralModelStatus)
+	{
+		mLastNeuralModelStatus = modelStatus;
+		if (modelStatus == intellisplit::NeuralModelStatus::Failed && GetUI())
+		{
+			const std::string error = mNeuralInferenceWorker.ModelError();
+			GetUI()->ShowMessageBox(error.empty() ? "Neural model processing failed; routing now uses the selected fallback algorithm."
+				: error.c_str(), "IntelliSplit Neural", kMB_OK);
+		}
+	}
+
 	UISnapshot snapshot;
 	std::uint32_t sequence = 0;
 	if (!ReadUISnapshot(snapshot, sequence))
 		return;
 
 	if (sequence == 0)
+	{
 		snapshot.markerPosition = static_cast<float>(GetParam(kSplit)->Value());
+		snapshot.neuralMode = GetParam(kAlgorithm)->Int() == intellisplit::kNumAlgorithms;
+	}
 
 	if (!mNeedsUISnapshot && sequence == mLastUISnapshotSequence)
 		return;

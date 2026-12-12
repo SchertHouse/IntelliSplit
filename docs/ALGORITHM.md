@@ -5,7 +5,14 @@ Ogni numero di nota MIDI da 0 a 127 possiede un valore di attività in virgola m
 
 Il comportamento visivo previsto è una divisione dinamica influenzata dall'attività recente delle note. L'implementazione non mantiene mani separate come stimatori persistenti di tipo Kalman. Calcola due posizioni candidate della divisione dall'array delle attività e le combina con la posizione della nota e lo stato attivo delle duplicazioni.
 
-Il selettore **ALGORITHM** permette di scegliere a runtime tra `Dynamic` (comportamento originale) e `Smooth Dynamic`. La selezione è un parametro del plug-in, quindi è salvata nello stato dell'host e nei preset `.isplitpreset`.
+Il selettore **ALGORITHM** permette di scegliere a runtime tra `Dynamic` (comportamento originale), `Smooth Dynamic` e `Neural`. La selezione è un parametro del plug-in, quindi è salvata nello stato dell'host e nei preset `.isplitpreset`.
+
+## Neural
+Neural usa `NeuralSequenceMatcher` e `NeuralInferenceWorker` per allineare il brano completo alle due sequenze registrate separatamente. La UI acquisisce RIGHT, LEFT e FULL; il worker normalizza il tempo a partire dalla prima Note On di ogni sessione, ordina deterministicamente le note simultanee e usa un beam search globale con gap. Pitch è il criterio dominante; timing relativo, durata e velocità sono costi di tie-break. Ogni Note On del FULL riceve una sola mano. Durante il playback, il matcher confronta una finestra locale con la sequenza FULL e può recuperare dopo una nota non allineata. Se non arriva alcun evento MIDI per il tempo impostato in RESET, il matcher viene riportato all'inizio della sequenza. Note On e Note Off vengono accodate per il tempo impostato (0-100 ms). Se il modello non trova un allineamento entro la scadenza, viene usato il fallback tradizionale selezionato nel menu. Il LED accanto alla manopola latenza lampeggia in rosso per una scadenza mancata.
+
+Il training mostra la percentuale di Note On del FULL allineate alle sequenze RIGHT/LEFT. La soluzione è specifica per il brano registrato; nuovi brani richiedono una nuova acquisizione FULL.
+
+Nel grafico Neural nasconde il marcatore dello split e mostra le note instradate a LEFT in azzurro e a RIGHT in rosa, con legenda. Le barre restano al livello massimo mentre la nota è tenuta e decadono in 10 secondi dopo il Note Off; questo decadimento è solo visivo e non dipende da `DECAY TIME`. Tornando a Dynamic o Smooth Dynamic si ripristinano il marcatore e il decadimento tradizionale impostato dalla manopola.
 
 ## Smooth Dynamic
 Questa variante riusa i candidati, i vincoli delle note assegnate e la logica di assegnazione di `DynamicSplitAlgorithm`. La differenza è che una nuova posizione calcolata non sposta subito il centro: diventa un obiettivo e il centro lo raggiunge gradualmente, al massimo di 0,5 semitoni per aggiornamento DSP (circa 60 aggiornamenti al secondo). Questo limita i cambi rapidi mantenendo il comportamento musicale di base dell'algoritmo originale.

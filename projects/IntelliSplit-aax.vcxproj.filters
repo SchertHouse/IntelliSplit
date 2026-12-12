@@ -4,6 +4,11 @@
     <ClCompile Include="..\IntelliSplit.cpp" />
     <ClCompile Include="..\SplitAlgorithm.cpp" />
     <ClCompile Include="..\SmoothedDynamicSplitAlgorithm.cpp" />
+    <ClCompile Include="..\MidiTrainingCapture.cpp" />
+    <ClCompile Include="..\MidiFeatureExtractor.cpp" />
+    <ClCompile Include="..\OnnxHandClassifier.cpp" />
+    <ClCompile Include="..\MidiTrainingDatasetWorker.cpp" />
+    <ClCompile Include="..\NeuralInferenceWorker.cpp" />
     <ClCompile Include="..\..\iPlug2\IPlug\AAX\IPlugAAX.cpp">
       <Filter>IPlug\AAX</Filter>
     </ClCompile>
@@ -69,6 +74,12 @@
     <ClInclude Include="..\IntelliSplit.h" />
     <ClInclude Include="..\SplitAlgorithm.h" />
     <ClInclude Include="..\SmoothedDynamicSplitAlgorithm.h" />
+    <ClInclude Include="..\MidiTrainingCapture.h" />
+    <ClInclude Include="..\MidiFeatureExtractor.h" />
+    <ClInclude Include="..\NativeHandModel.h" />
+    <ClInclude Include="..\OnnxHandClassifier.h" />
+    <ClInclude Include="..\MidiTrainingDatasetWorker.h" />
+    <ClInclude Include="..\NeuralInferenceWorker.h" />
     <ClInclude Include="..\resources\resource.h">
       <Filter>resources</Filter>
     </ClInclude>

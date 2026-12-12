@@ -36,7 +36,23 @@ Il codice del progetto usa C++17 su Windows, macOS e iOS; le direttive `IPLUG_DS
 - `SplitAlgorithm.cpp`
 - `SmoothedDynamicSplitAlgorithm.h`
 - `SmoothedDynamicSplitAlgorithm.cpp`
+- `MidiTrainingCapture.h`
+- `MidiTrainingCapture.cpp`
+- `MidiFeatureExtractor.h`
+- `MidiFeatureExtractor.cpp`
+- `MidiTrainingDatasetWorker.h/.cpp`
+- `OnnxHandClassifier.h`
+- `OnnxHandClassifier.cpp`
+- `NeuralInferenceWorker.h/.cpp`
 - `tests/SplitAlgorithmTests.cpp`
+- `tests/MidiTrainingCaptureTests.cpp`
+- `tests/MidiFeatureExtractorTests.cpp`
+- `tests/MidiTrainingDatasetWorkerTests.cpp`
+- `tests/NeuralInferenceWorkerTests.cpp`
+- `ml/feature_contract.py`
+- `ml/train_model.py`
+- `ml/generate_synthetic_data.py`
+- `scripts/prepare_onnxruntime.py`
 - `IBarGraphControl.h`
 - `SmallSet.h`
 - `ThreadSafeVector.h`
@@ -50,7 +66,7 @@ Il codice del progetto usa C++17 su Windows, macOS e iOS; le direttive `IPLUG_DS
 - `docs/`
 
 ## Algoritmo
-Ogni numero di nota MIDI possiede un valore di attività nella strategia attiva. La Note On lo imposta a 1; le note rilasciate vengono attenuate in base a Smooth. Il selettore runtime sceglie tra `DynamicSplitAlgorithm` e `SmoothedDynamicSplitAlgorithm`; quest'ultimo conserva l'euristica originale e limita lo spostamento del centro a 0,5 semitoni per aggiornamento. `IntelliSplit` inoltra gli eventi e applica il routing MIDI.
+Ogni numero di nota MIDI possiede un valore di attività nella strategia attiva. La Note On lo imposta a 1; le note rilasciate vengono attenuate in base a Smooth. Il selettore runtime sceglie tra `DynamicSplitAlgorithm`, `SmoothedDynamicSplitAlgorithm` e `Neural`; quest'ultimo classifica fuori dal callback e instrada le note dopo la latenza configurabile, usando la strategia tradizionale selezionata come fallback.
 
 La UI esporta e importa tutti i parametri tramite file `.isplitpreset` versionati.
 
@@ -73,6 +89,12 @@ Modalità:
 
 ## Flusso MIDI
 `ProcessMidiMsg` inoltra le note a `ISplitAlgorithm`, poi applica transposizione e routing MIDI all'assegnazione restituita.
+
+L'acquisizione supervisionata intercetta Note On/Off e CC64 nel callback e li inserisce in una coda SPSC preallocata senza lock o allocazioni. La UI permette acquisizione RIGHT/LEFT, pausa, stop ed export CSV; `MidiTrainingDatasetWorker` estrae feature fuori dal callback audio.
+
+Il contratto feature v2 (`MidiFeatureExtractor`) genera 404 valori per ogni Note On: 388 feature contestuali e 8 intervalli relativi più 8 tempi d'onset della sequenza. L'ordine esatto è replicato in `ml/feature_contract.py`; l'augmentation del training trasla il pitch senza modificare intervalli o label. Il trainer Python usa un hold-out temporale per sessione e non certifica accuratezza su pianisti non rappresentati nei dati.
+
+`OnnxHandClassifier` accetta solo modelli CPU con input float `[batch, 404]`, output `[batch, 2]`, metadati feature v2 e ordine RIGHT,LEFT. I modelli feature v1 non sono caricabili e devono essere riaddestrati. `NeuralInferenceWorker` gestisce caricamento e inferenza fuori dal callback audio; valuta la nota rispetto a due storie candidate RIGHT/LEFT e il routing Neural usa una coda a latenza e fallback Traditional. I preset v2 includono i parametri e il modello ONNX.
 
 Le Note On con velocity pari a zero vengono trattate come Note Off. I rischi noti includono le note duplicate, il routing che può cambiare alla Note Off, la mancanza di transposizione nella poly pressure e le transposizioni fuori intervallo.
 

@@ -1,0 +1,47 @@
+#pragma once
+
+#include "NeuralSequenceModel.h"
+
+#include <cstddef>
+#include <cstdint>
+#include <string>
+#include <vector>
+
+namespace intellisplit
+{
+class NeuralSequenceMatcher
+{
+public:
+  bool LoadModel(const std::uint8_t* bytes, std::size_t size, std::string& error);
+  void Clear() noexcept;
+  void Reset(double sampleRate) noexcept;
+  void SetResyncMilliseconds(double milliseconds) noexcept;
+  void ObserveEvent(const MidiTrainingEvent& event) noexcept;
+  bool IsReady() const noexcept;
+  bool Match(const MidiTrainingEvent& event, TrainingHand& hand) noexcept;
+
+private:
+  struct LiveNote
+  {
+    std::uint64_t sampleTime = 0;
+    std::uint8_t pitch = 0;
+    std::uint8_t velocity = 0;
+  };
+
+  struct AlignmentState
+  {
+    std::size_t targetCursor = 0;
+    double cost = 0.0;
+    std::size_t matchedLiveCount = 0;
+  };
+
+  NeuralSequenceModel mModel;
+  std::vector<LiveNote> mLiveNotes;
+  std::vector<AlignmentState> mAlignmentStates;
+  std::uint64_t mLastEventSampleTime = 0;
+  bool mHasLastEventSampleTime = false;
+  double mResyncMilliseconds = 3000.0;
+  std::size_t mTargetCursor = 0;
+  double mSampleRate = 48000.0;
+};
+}

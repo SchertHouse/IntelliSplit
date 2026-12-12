@@ -24,6 +24,12 @@ Il tag `latest` mantiene stabili i link usati dalla pagina in `docs/index.html`;
 ## Windows
 La soluzione è `IntelliSplit.sln`. Il progetto VST3 è `projects/IntelliSplit-vst3.vcxproj`.
 
+Prima di compilare è necessario preparare la dipendenza ONNX Runtime fissata e verificata:
+
+```powershell
+python scripts\prepare_onnxruntime.py --platform windows --output build-win\deps\onnxruntime
+```
+
 Supporta configurazioni Debug, Release e Tracer per Win32 e x64. L'estensione del target è `.vst3`.
 
 Comando MSBuild rappresentativo del workflow:
@@ -68,6 +74,12 @@ Il workflow macOS:
 - disabilita il code signing;
 - pacchettizza i bundle e aggiorna l'asset macOS corrispondente della release `latest`.
 
+La build universale richiede il staging ONNX Runtime (eseguito automaticamente nei workflow):
+
+```bash
+python scripts/prepare_onnxruntime.py --platform macos --output build-mac/deps/onnxruntime
+```
+
 Il workflow `IntelliSplit-macOS-AU.yml` attende il bundle AU in `$HOME/Library/Audio/Plug-Ins/Components/IntelliSplit.component`, quindi lo pacchettizza come `IntelliSplit_mac_au.zip`.
 
 La build AU Release universale è riuscita in [GitHub Actions](https://github.com/SchertHouse/IntelliSplit/actions/runs/46564470216) con Xcode 16.4, macOS SDK 15.5 e `ARCHS="arm64 x86_64"`. La build verifica compilazione e packaging, non il caricamento o il funzionamento in un host. Nessuna build macOS è stata eseguita localmente.
@@ -98,3 +110,57 @@ link /nologo "%TEMP%\SplitAlgorithmTests.obj" "%TEMP%\SplitAlgorithm.obj" "%TEMP
 ```
 
 I test coprono entrambe le strategie, assegnazione sinistra/destra/entrambe, limite di spostamento del centro Smooth Dynamic, limiti Min/Max, ciclo di rilascio/decadimento e Smooth pari a zero. Il test manuale del routing MIDI e dell'import/export preset nell'host rimane necessario.
+
+## Test acquisizione MIDI supervisionata
+I test standalone per la coda e lo stato delle sessioni sono in `tests\MidiTrainingCaptureTests.cpp`. Dalla radice del repository, in un Developer Command Prompt:
+
+```bat
+cl /nologo /EHsc /std:c++17 /I . /c tests\MidiTrainingCaptureTests.cpp /Fo"%TEMP%\MidiTrainingCaptureTests.obj"
+cl /nologo /EHsc /std:c++17 /I . /c MidiTrainingCapture.cpp /Fo"%TEMP%\MidiTrainingCapture.obj"
+link /nologo "%TEMP%\MidiTrainingCaptureTests.obj" "%TEMP%\MidiTrainingCapture.obj" /OUT:"%TEMP%\MidiTrainingCaptureTests.exe"
+"%TEMP%\MidiTrainingCaptureTests.exe"
+```
+
+I test verificano FIFO, overflow, inizio/pausa/ripresa/stop e tagging di mano/sessione. La suite dedicata al worker verifica separatamente consumo asincrono e formato CSV; l'esperienza di acquisizione resta da verificare in un host.
+
+Il worker e il formato CSV si verificano con:
+
+```bat
+cl /nologo /EHsc /std:c++17 /I . /c tests\MidiTrainingDatasetWorkerTests.cpp /Fo"%TEMP%\MidiTrainingDatasetWorkerTests.obj"
+cl /nologo /EHsc /std:c++17 /I . /c MidiTrainingCapture.cpp /Fo"%TEMP%\MidiTrainingCapture.obj"
+cl /nologo /EHsc /std:c++17 /I . /c MidiFeatureExtractor.cpp /Fo"%TEMP%\MidiFeatureExtractor.obj"
+cl /nologo /EHsc /std:c++17 /I . /c MidiTrainingDatasetWorker.cpp /Fo"%TEMP%\MidiTrainingDatasetWorker.obj"
+link /nologo "%TEMP%\MidiTrainingDatasetWorkerTests.obj" "%TEMP%\MidiTrainingCapture.obj" "%TEMP%\MidiFeatureExtractor.obj" "%TEMP%\MidiTrainingDatasetWorker.obj" /OUT:"%TEMP%\MidiTrainingDatasetWorkerTests.exe"
+"%TEMP%\MidiTrainingDatasetWorkerTests.exe"
+```
+
+Il worker conserva i template RIGHT/LEFT e la sequenza FULL. Il test copre l'acquisizione FULL, il modello sequenziale, il round-trip binario e il round-trip CSV. Per addestrare dalla UI, registra RIGHT, LEFT e FULL, quindi premi TRAIN; in alternativa usa EXPORT per salvare il CSV, LOAD CSV per ricaricarlo e TRAIN per costruire il modello. Il modello allinea il FULL alle due mani usando pitch, timing relativo, durata e velocità.
+
+Il worker Neural verifica il fallback senza modello, il caricamento del modello sequenziale e il matching asincrono:
+
+```bat
+cl /nologo /EHsc /std:c++17 /I . /I build-win\deps\onnxruntime\include /c tests\NeuralInferenceWorkerTests.cpp /Fo"%TEMP%\NeuralInferenceWorkerTests.obj"
+cl /nologo /EHsc /std:c++17 /I . /I build-win\deps\onnxruntime\include /c MidiTrainingCapture.cpp /Fo"%TEMP%\MidiTrainingCapture.obj"
+cl /nologo /EHsc /std:c++17 /I . /c MidiFeatureExtractor.cpp /Fo"%TEMP%\MidiFeatureExtractor.obj"
+cl /nologo /EHsc /std:c++17 /I . /c NeuralInferenceWorker.cpp /Fo"%TEMP%\NeuralInferenceWorker.obj"
+link /nologo "%TEMP%\NeuralInferenceWorkerTests.obj" "%TEMP%\MidiTrainingCapture.obj" "%TEMP%\MidiFeatureExtractor.obj" "%TEMP%\NeuralInferenceWorker.obj" /OUT:"%TEMP%\NeuralInferenceWorkerTests.exe"
+"%TEMP%\NeuralInferenceWorkerTests.exe"
+```
+
+Il routing Neural ritarda Note On/Off in base al controllo 0-100 ms. Se il matcher non trova un allineamento o il worker non risponde entro la scadenza, viene usato l'algoritmo tradizionale selezionato come fallback. I preset includono i parametri e i byte del modello sequenziale.
+
+## Contratto feature e trainer ONNX
+Test C++ standalone del contratto feature:
+
+```bat
+cl /nologo /EHsc /std:c++17 /I . /c tests\MidiFeatureExtractorTests.cpp /Fo"%TEMP%\MidiFeatureExtractorTests.obj"
+cl /nologo /EHsc /std:c++17 /I . /c MidiTrainingCapture.cpp /Fo"%TEMP%\MidiTrainingCapture.obj"
+cl /nologo /EHsc /std:c++17 /I . /c MidiFeatureExtractor.cpp /Fo"%TEMP%\MidiFeatureExtractor.obj"
+link /nologo "%TEMP%\MidiFeatureExtractorTests.obj" "%TEMP%\MidiTrainingCapture.obj" "%TEMP%\MidiFeatureExtractor.obj" /OUT:"%TEMP%\MidiFeatureExtractorTests.exe"
+"%TEMP%\MidiFeatureExtractorTests.exe"
+```
+
+Le utility ML usano Python 3.12 e le dipendenze fissate in `ml\requirements.txt` (`python -m pip install -r ml\requirements.txt`). I test si eseguono con `python -m unittest tests.test_feature_contract tests.test_train_model`; `python -m ml.generate_synthetic_data C:\temp\synthetic.csv` crea solo dati giocattolo, non rappresentativi di pianisti. Con dati reali etichettati nel formato CSV dichiarato da `ml\train_model.py`, il trainer ricostruisce le feature sequenziali per CSV v1, applica augmentation di trasposizione, separa temporalmente gli esempi di ogni sessione, esporta ONNX con metadati v2 e confronta le predizioni PyTorch/ONNX Runtime. I modelli v1 precedenti non sono caricati dal plug-in. Le metriche sintetiche non devono essere presentate come accuratezza reale.
+
+## Verifiche recenti
+La build Windows Release x64 della soluzione e i test standalone C++ del capture, dataset worker e matcher sequenziale sono riusciti. Il test reale dei MIDI Bach ha raggiunto il 100% delle 555 note del brano completo. Una prova in host resta da completare.

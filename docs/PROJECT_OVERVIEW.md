@@ -5,7 +5,7 @@ IntelliSplit è un processore MIDI basato su iPlug2 che assegna dinamicamente le
 
 Il repository implementa una divisione dinamica anziché una divisione fissa. Mantiene un array da 128 elementi dell'attività della tastiera e ricava i candidati della divisione sinistra/destra dall'attività recente delle note. La qualità musicale dell'algoritmo non può essere confermata senza test dal vivo.
 
-La GUI consente di selezionare a runtime l'algoritmo `Dynamic` o `Smooth Dynamic` e di salvare/importare tutti i parametri in file `.isplitpreset`.
+La GUI consente di selezionare `Dynamic`, `Smooth Dynamic` o `Neural`, configurare la latenza Neural e gestire acquisizione RIGHT/LEFT/FULL, export CSV e caricamento del modello sequenziale. I preset `.isplitpreset` includono parametri e modello.
 
 ## Tecnologie
 - C++ con iPlug2.
@@ -36,6 +36,13 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 - `SplitAlgorithm.h/.cpp`: interfaccia e implementazione originale `DynamicSplitAlgorithm`, indipendente da iPlug2.
 - `SmoothedDynamicSplitAlgorithm.h/.cpp`: implementazione separata della variante Smooth basata sull'algoritmo originale.
 - `tests/SplitAlgorithmTests.cpp`: test standalone dell'algoritmo.
+- `MidiTrainingCapture.h/.cpp`: coda SPSC preallocata e gestione delle sessioni per acquisire eventi MIDI etichettati.
+- `tests/MidiTrainingCaptureTests.cpp`: test standalone della coda e dello stato di acquisizione.
+- `MidiTrainingDatasetWorker.h/.cpp`: consumo asincrono, template RIGHT/LEFT, sequenza FULL e serializzazione del modello.
+- `tests/MidiTrainingDatasetWorkerTests.cpp`: test del consumo, allineamento e round-trip del modello sequenziale.
+- `NeuralSequenceModel.h`: formato binario del brano FULL etichettato.
+- `NeuralSequenceMatcher.h` e `NeuralInferenceWorker.h/.cpp`: matching locale fuori dal callback audio.
+- `tests/NeuralInferenceWorkerTests.cpp`: verifica del matching sequenziale e del fallback.
 - `IBarGraphControl.h`: controllo personalizzato per visualizzare attività e divisione.
 - `ThreadSafeVector.h`: archivio protetto da mutex delle note instradate alle mani.
 - `Utils.h`: funzioni di smoothing e tempo.
@@ -49,10 +56,14 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 
 ## Componenti principali
 - `IntelliSplit`: proprietario iPlug2 di UI, parametri e routing MIDI; inoltra le note all'algoritmo.
+- `MidiTrainingCapture`: riceve Note On/Off e CC64 da `ProcessMidiMsg`, con timestamp in campioni e label RIGHT/LEFT/FULL. La UI consente di avviare le tre sessioni, mettere in pausa/riprendere, fermare ed esportare il dataset.
+- `MidiTrainingDatasetWorker`: drena la coda fuori dal callback audio e allinea il FULL alle sequenze RIGHT/LEFT.
+- `NeuralInferenceWorker`: esegue matching asincrono e restituisce RIGHT/LEFT quando la finestra locale coincide con la sequenza FULL.
+- `IntelliSplit`: in modalità Neural ritarda Note On/Off secondo la manopola e ricade sull'algoritmo Dynamic/Smooth Dynamic selezionato se il modello non risponde o la confidenza è insufficiente.
 - `ISplitAlgorithm`: API sostituibile; `DynamicSplitAlgorithm` è la strategia predefinita, `SmoothedDynamicSplitAlgorithm` è selezionabile a runtime e limita i movimenti bruschi del centro.
 - `ThreadSafeVector<uint8_t>`: tiene traccia delle note assegnate a sinistra/destra per il routing.
 - `IBarGraphControl<N_KEY>`: mostra l'attività della tastiera e il marcatore della divisione.
 - `Utils`: calcola un decadimento di tipo esponenziale.
 
 ## Stato del repository
-La build Windows VST3 Debug x64 e i test standalone dell'algoritmo sono stati eseguiti con esito positivo. La build macOS e il caricamento/routing MIDI in un host reale non sono stati verificati.
+La build Windows Release x64 della soluzione e i test standalone C++ del capture, dataset worker e matcher sequenziale sono passati. Il test reale dei MIDI Bach ha raggiunto il 100% delle 555 note del brano completo. La build macOS e il routing MIDI in host restano da verificare.

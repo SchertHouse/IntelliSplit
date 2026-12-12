@@ -32,6 +32,9 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Prepare ONNX Runtime
+        run: python scripts/prepare_onnxruntime.py --platform macos --output "$GITHUB_WORKSPACE/build-mac/deps/onnxruntime"
+
       - name: Download iPlug2 SDKs
         shell: bash
         working-directory: iPlug2/Dependencies/IPlug
@@ -55,6 +58,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             build
+
+      - name: Bundle ONNX Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          plugin_path="$GITHUB_WORKSPACE/build-mac/Release/IntelliSplit.vst3"
+          framework_dir="$plugin_path/Contents/Frameworks"
+          mkdir -p "$framework_dir"
+          cp "$GITHUB_WORKSPACE/build-mac/deps/onnxruntime/lib/libonnxruntime.dylib" "$framework_dir/"
+          install_name_tool -id @rpath/libonnxruntime.dylib "$framework_dir/libonnxruntime.dylib"
 
       - name: Package VST3
         shell: bash

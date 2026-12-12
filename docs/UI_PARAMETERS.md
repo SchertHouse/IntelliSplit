@@ -2,9 +2,16 @@
 
 | Parametro | UI | Intervallo/predefinito iPlug2 | Uso |
 |---|---|---|---|
-| kParamPSmooth | Manopola DECAY TIME | 0-10000 ms, 500 ms | Tempo di decadimento dell'attività |
+| kParamPSmooth | Manopola DECAY TIME | 0-10000 ms, 500 ms | Decadimento dell'algoritmo tradizionale e del fallback Neural; non modifica le barre Neural |
 | kParamRange | Manopola HAND REACH (ST) | 0-24 semitoni, 12 | Ampiezza di ricerca del confine di assegnazione |
-| kAlgorithm | Selettore ALGORITHM | Dynamic (0), Smooth Dynamic (1) | Strategia di assegnazione delle mani |
+| kAlgorithm | Selettore ALGORITHM | Dynamic (0), Smooth Dynamic (1), Neural (2) | Strategia di assegnazione delle mani |
+| kNeuralLatency | Manopola NEURAL LATENCY (solo Neural) | 0-100 ms, 10 ms | Ritardo massimo per l'inferenza asincrona; allo scadere usa il fallback tradizionale |
+
+Il LED accanto a `NEURAL LATENCY` lampeggia in rosso quando il matcher non restituisce una classificazione entro la latenza impostata.
+
+Il riepilogo di `TRAIN` mostra quante Note On del brano FULL sono state allineate alle sequenze RIGHT/LEFT.
+
+Nel grafico `NOTE ACTIVITY`, Neural nasconde il cursore dello split e colora le note instradate a sinistra in azzurro e quelle a destra in rosa; la legenda appare sul grafico. Queste barre usano un decadimento visivo fisso di 10 secondi dopo il rilascio, indipendente da `DECAY TIME`. Selezionando `Dynamic` o `Smooth Dynamic` tornano il cursore e le barre tradizionali, con il decadimento impostato dalla manopola.
 | kOutputMin | Casella Min | 0-127, 24 | Limite minimo della divisione |
 | kOutputMax | Casella Max | 0-127, 108 | Limite massimo della divisione |
 | kSplit | Casella INITIAL SPLIT POSITION | 0-127, 63 | Divisione iniziale e post-reset |
@@ -20,10 +27,12 @@ Il plug-in ha una sola uscita MIDI: `LEFT HAND CH` e `RIGHT HAND CH` impostano i
 ## Algoritmo e preset su file
 Il menu `ALGORITHM` cambia strategia al successivo blocco/evento DSP. Se ci sono note tenute, il cambio le rilascia sui canali di uscita prima di azzerare lo stato interno, evitando note bloccate.
 
-`SAVE` esporta tutti i parametri del plug-in in un file `.isplitpreset`; `LOAD` importa lo stesso formato. Il file è versionato e contiene l'indice e il valore di ogni parametro. L'importazione valida prima l'intero file (versione, parametri mancanti/duplicati, valori fuori intervallo o dati aggiuntivi) e non modifica alcun parametro se la validazione fallisce. Un caricamento rilascia prima le note sui canali correnti e azzera lo stato dell'algoritmo sul DSP.
+`SAVE` esporta tutti i parametri del plug-in in un file `.isplitpreset`; incorpora anche i byte del modello sequenziale, se caricato. `LOAD` valida parametri e modello prima di applicare i cambiamenti e non modifica lo stato se il file non è valido. Un caricamento rilascia prima le note sui canali correnti e azzera lo stato dell'algoritmo sul DSP.
+
+Il pulsante `LOAD CSV` importa il CSV sequenziale esportato da `EXPORT`; il file deve contenere righe RIGHT, LEFT e FULL e può essere usato direttamente con `TRAIN`. `LOAD MODEL` importa un modello sequenziale compatibile; il modello è validato e caricato su thread non realtime. `RIGHT` e `LEFT` avviano sessioni di acquisizione delle mani; `FULL` registra il brano completo da allineare; `PAUSE / RESUME`, `STOP` ed `EXPORT` gestiscono la raccolta CSV.
 
 ## Decay Time
-Registrato in millisecondi e controllato visivamente da `IVKnobControl`; determina il decadimento dell'attività delle note rilasciate.
+Registrato in millisecondi e controllato visivamente da `IVKnobControl`; determina il decadimento dell'attività in `Dynamic`, `Smooth Dynamic` e nel fallback tradizionale di Neural. Le barre colorate della visualizzazione Neural hanno invece un decadimento fisso di 10 secondi.
 
 ## Hand Reach (ST)
 Registrato in semitoni con un limite superiore di 24; utilizzato nei calcoli dei confini candidati e delle sovrapposizioni tra le mani.

@@ -30,6 +30,10 @@ jobs:
         with:
           python-version: "3.12"
 
+      - name: Prepare ONNX Runtime
+        working-directory: IntelliSplit
+        run: python scripts/prepare_onnxruntime.py --platform macos --output "$GITHUB_WORKSPACE/build-mac-au/deps/onnxruntime"
+
       - name: Build AU
         working-directory: IntelliSplit
         run: |
@@ -44,6 +48,16 @@ jobs:
             CODE_SIGNING_ALLOWED=NO \
             CODE_SIGNING_REQUIRED=NO \
             build
+
+      - name: Bundle ONNX Runtime
+        shell: bash
+        run: |
+          set -euo pipefail
+          au_path="$HOME/Library/Audio/Plug-Ins/Components/IntelliSplit.component"
+          framework_dir="$au_path/Contents/Frameworks"
+          mkdir -p "$framework_dir"
+          cp "$GITHUB_WORKSPACE/build-mac-au/deps/onnxruntime/lib/libonnxruntime.dylib" "$framework_dir/"
+          install_name_tool -id @rpath/libonnxruntime.dylib "$framework_dir/libonnxruntime.dylib"
 
       - name: Package AU
         shell: bash

@@ -12,7 +12,10 @@ template <std::size_t N_BAR>
 struct IBarGraphSnapshot
 {
   std::array<float, N_BAR> levels{};
+  std::array<float, N_BAR> leftHandLevels{};
+  std::array<float, N_BAR> rightHandLevels{};
   float markerPosition = 0.0f;
+  bool neuralMode = false;
 };
 
 template <std::size_t N_BAR>
@@ -38,38 +41,75 @@ public:
     const IColor background(255, 29, 35, 40);
     const IColor grid(255, 53, 62, 68);
     const IColor barColor(255, 201, 111, 42);
+    const IColor leftHandColor(255, 56, 190, 220);
+    const IColor rightHandColor(255, 235, 105, 154);
     const IColor markerOutline(255, 13, 19, 23);
     const IColor markerColor(255, 54, 226, 218);
     const float barWidth = mRECT.W() / static_cast<float>(numBars);
     const float markerHeight = 18.f;
-    const float maxHeight = mRECT.H() - markerHeight;
+    const float barTop = mRECT.T + (mNeuralMode ? 12.f : 0.f);
+    const float barBottom = mRECT.B - (mNeuralMode ? 3.f : markerHeight);
+    const float maxHeight = std::max(0.f, barBottom - barTop);
 
     g.FillRect(background, mRECT);
 
     for (int octave = 0; octave <= numBars; octave += 12)
     {
       const float x = mRECT.L + octave * barWidth;
-      g.DrawLine(grid, x, mRECT.T, x, mRECT.B - markerHeight, nullptr, 0.5f);
+      g.DrawLine(grid, x, barTop, x, barBottom, nullptr, 0.5f);
     }
 
     for (int level = 1; level <= 3; ++level)
     {
-      const float y = mRECT.B - markerHeight - maxHeight * level / 4.f;
+      const float y = barBottom - maxHeight * level / 4.f;
       g.DrawLine(grid, mRECT.L, y, mRECT.R, y, nullptr, 0.5f);
     }
 
     for (int i = 0; i < numBars; ++i)
     {
-      const float value = std::clamp(mLevels[i], 0.0f, 1.0f);
-      const float barHeight = value * maxHeight;
       const float x = mRECT.L + i * barWidth;
-      const float y = mRECT.B - markerHeight - barHeight;
-
-      if (barHeight > 0.f)
+      const float availableWidth = std::max(0.f, barWidth - 0.65f);
+      if (mNeuralMode)
       {
-        const IRECT barRect(x, y, x + std::max(0.f, barWidth - 0.65f), mRECT.B - markerHeight);
-        g.FillRect(barColor, barRect);
+        const float leftValue = std::clamp(mLeftHandLevels[i], 0.0f, 1.0f);
+        const float rightValue = std::clamp(mRightHandLevels[i], 0.0f, 1.0f);
+        const float leftHeight = leftValue * maxHeight;
+        const float rightHeight = rightValue * maxHeight;
+        if (leftHeight > 0.f && rightHeight > 0.f)
+        {
+          const float halfWidth = availableWidth * 0.5f;
+          g.FillRect(leftHandColor,
+            IRECT(x, barBottom - leftHeight, x + halfWidth, barBottom));
+          g.FillRect(rightHandColor,
+            IRECT(x + halfWidth, barBottom - rightHeight, x + availableWidth, barBottom));
+        }
+        else if (leftHeight > 0.f)
+        {
+          g.FillRect(leftHandColor,
+            IRECT(x, barBottom - leftHeight, x + availableWidth, barBottom));
+        }
+        else if (rightHeight > 0.f)
+        {
+          g.FillRect(rightHandColor,
+            IRECT(x, barBottom - rightHeight, x + availableWidth, barBottom));
+        }
       }
+      else
+      {
+        const float value = std::clamp(mLevels[i], 0.0f, 1.0f);
+        const float barHeight = value * maxHeight;
+        if (barHeight > 0.f)
+          g.FillRect(barColor, IRECT(x, barBottom - barHeight, x + availableWidth, barBottom));
+      }
+    }
+
+    if (mNeuralMode)
+    {
+      g.DrawText(IText(8.f, leftHandColor, nullptr, EAlign::Near, EVAlign::Middle),
+        "LEFT", IRECT(mRECT.R - 88.f, mRECT.T, mRECT.R - 53.f, mRECT.T + 11.f));
+      g.DrawText(IText(8.f, rightHandColor, nullptr, EAlign::Near, EVAlign::Middle),
+        "RIGHT", IRECT(mRECT.R - 47.f, mRECT.T, mRECT.R - 10.f, mRECT.T + 11.f));
+      return;
     }
 
     const float clampedPos = std::clamp(mMarkerPos, 0.0f, static_cast<float>(numBars - 1));
@@ -106,11 +146,18 @@ public:
   void SetSnapshot(const Snapshot& snapshot)
   {
     const float markerPosition = std::clamp(snapshot.markerPosition, 0.0f, static_cast<float>(N_BAR - 1));
-    if (mLevels == snapshot.levels && mMarkerPos == markerPosition)
+    if (mLevels == snapshot.levels &&
+      mLeftHandLevels == snapshot.leftHandLevels &&
+      mRightHandLevels == snapshot.rightHandLevels &&
+      mMarkerPos == markerPosition &&
+      mNeuralMode == snapshot.neuralMode)
       return;
 
     mLevels = snapshot.levels;
+    mLeftHandLevels = snapshot.leftHandLevels;
+    mRightHandLevels = snapshot.rightHandLevels;
     mMarkerPos = markerPosition;
+    mNeuralMode = snapshot.neuralMode;
     SetDirty(false);
   }
 
@@ -128,5 +175,8 @@ public:
 
 private:
   std::array<float, N_BAR> mLevels{};
+  std::array<float, N_BAR> mLeftHandLevels{};
+  std::array<float, N_BAR> mRightHandLevels{};
   float mMarkerPos = 0.0f;
+  bool mNeuralMode = false;
 };

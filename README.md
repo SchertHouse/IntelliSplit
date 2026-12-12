@@ -2,7 +2,17 @@
 
 IntelliSplit è un plug-in MIDI scritto in C++ e basato su iPlug2. Analizza l'attività delle note in ingresso, assegna dinamicamente le note alla mano sinistra o destra e le instrada verso canali MIDI e transposizioni indipendenti.
 
-L'interfaccia permette di scegliere tra due algoritmi di assegnazione mentre il plug-in è in esecuzione e di esportare/importare preset completi in file `.isplitpreset`.
+L'interfaccia permette di scegliere tra `Dynamic`, `Smooth Dynamic` e `Neural`, acquisire le sessioni RIGHT, LEFT e FULL e costruire un modello sequenziale direttamente nel plug-in. Neural allinea il brano completo alle due mani registrate separatamente, quindi usa il modello allineato per riconoscere il brano durante il playback. Il worker CPU asincrono usa una latenza configurabile e il fallback all'algoritmo tradizionale selezionato. I preset `.isplitpreset` salvano tutti i parametri e incorporano il modello sequenziale attivo.
+
+### Addestrare il modello nel plug-in
+
+1. Registra una sessione con **RIGHT**, suonando la mano destra sola.
+2. Registra una sessione separata con **LEFT**, suonando la mano sinistra sola.
+3. Registra il brano completo con **FULL**, suonando entrambe le mani.
+4. Premi **STOP**, poi **TRAIN**. Il worker allinea il brano completo alle due sequenze separate.
+5. Al termine, il modello sequenziale viene caricato; seleziona **Neural** per usarlo. Salva un preset `.isplitpreset` per conservarlo.
+
+Il modello usa pitch, timing relativo, durata e velocità per allineare il brano completo alle sequenze RIGHT/LEFT. Il riepilogo del training mostra la percentuale di note del FULL allineate. Il matching è pensato per il brano registrato; non è una garanzia di generalizzazione a nuovi brani o pianisti. **EXPORT** salva il dataset sequenziale in CSV; **LOAD CSV** lo ricarica e permette di premere **TRAIN** senza registrare di nuovo RIGHT, LEFT e FULL.
 
 I formati compilabili su Windows sono VST3, VST2, AAX e standalone; il repository contiene anche file di progetto per macOS, iOS e web.
 

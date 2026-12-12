@@ -34,6 +34,9 @@ jobs:
         with:
           arch: x64
 
+      - name: Prepare ONNX Runtime
+        run: python IntelliSplit/scripts/prepare_onnxruntime.py --platform windows --output IntelliSplit/build-win/deps/onnxruntime
+
       - name: Download iPlug2 SDKs
         shell: bash
         working-directory: iPlug2/Dependencies/IPlug
