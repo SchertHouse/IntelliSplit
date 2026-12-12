@@ -588,6 +588,7 @@ bool intellisplit::MidiTrainingDatasetWorker::BuildSequenceModel(
   constexpr std::size_t kAlignmentSearchAhead = 24;
   std::vector<AlignmentState> states(1);
   constexpr double kAlignmentGapPenalty = 0.75;
+  mTrainingProgress.store(5, std::memory_order_relaxed);
   for (std::size_t targetIndex = 0; targetIndex < normalizedTarget.size(); ++targetIndex)
   {
     const NeuralSequenceNote& target = normalizedTarget[targetIndex];
@@ -661,6 +662,9 @@ bool intellisplit::MidiTrainingDatasetWorker::BuildSequenceModel(
         break;
     }
     states = std::move(pruned);
+    const std::uint32_t progress = static_cast<std::uint32_t>(
+      5 + ((targetIndex + 1) * 90) / normalizedTarget.size());
+    mTrainingProgress.store(progress, std::memory_order_relaxed);
   }
 
   if (states.empty())

@@ -106,4 +106,73 @@ int main()
   assert(result.inferenceCompleted);
   assert(result.classified);
   assert(result.hand == TrainingHand::Left);
+
+  NeuralInferenceWorker restartWorker;
+  NeuralSequenceModel restartModel;
+  for (int index = 0; index < 32; ++index)
+  {
+    restartModel.targetNotes.push_back({
+      static_cast<std::uint64_t>(index * 100), 0, 0,
+      static_cast<std::uint8_t>(60 + index), 80,
+      index >= 8 ? TrainingHand::Right : TrainingHand::Left});
+  }
+  std::vector<std::uint8_t> restartModelBytes;
+  assert(SerializeNeuralSequenceModel(restartModel, restartModelBytes));
+  assert(restartWorker.RequestModelLoad(std::move(restartModelBytes)));
+  for (int attempt = 0; attempt < 100 &&
+       restartWorker.ModelStatus() != NeuralModelStatus::Ready; ++attempt)
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  assert(restartWorker.ModelStatus() == NeuralModelStatus::Ready);
+
+  MidiTrainingEvent restartEvent;
+  restartEvent.type = MidiTrainingEventType::NoteOn;
+  restartEvent.sampleRate = 1000.0;
+  restartEvent.sessionId = 8;
+  restartEvent.channel = 0;
+  restartEvent.data2 = 80;
+  for (int index = 0; index < 32; ++index)
+  {
+    restartEvent.sampleTime = static_cast<std::uint64_t>(index * 100);
+    restartEvent.data1 = static_cast<std::uint8_t>(60 + index);
+    assert(restartWorker.SubmitEvent(restartEvent, static_cast<std::uint32_t>(index + 100)));
+    receivedResult = false;
+    for (int attempt = 0; attempt < 100; ++attempt)
+    {
+      if (restartWorker.TryPopResult(result))
+      {
+        receivedResult = true;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    assert(receivedResult);
+    assert(result.inferenceCompleted);
+    assert(result.classified);
+  }
+
+  for (int index = 8; index < 16; ++index)
+  {
+    restartEvent.sampleTime = static_cast<std::uint64_t>(100000 + index * 100);
+    restartEvent.data1 = static_cast<std::uint8_t>(60 + index);
+    const std::uint32_t requestId = static_cast<std::uint32_t>(200 + index);
+    assert(restartWorker.SubmitEvent(restartEvent, requestId));
+    receivedResult = false;
+    for (int attempt = 0; attempt < 100; ++attempt)
+    {
+      if (restartWorker.TryPopResult(result))
+      {
+        receivedResult = true;
+        break;
+      }
+      std::this_thread::sleep_for(std::chrono::milliseconds(2));
+    }
+    assert(receivedResult);
+    if (index == 15)
+    {
+      assert(result.requestId == requestId);
+      assert(result.inferenceCompleted);
+      assert(result.classified);
+      assert(result.hand == TrainingHand::Right);
+    }
+  }
 }

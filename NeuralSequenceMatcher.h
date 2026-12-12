@@ -16,6 +16,7 @@ public:
   void Clear() noexcept;
   void Reset(double sampleRate) noexcept;
   void SetResyncMilliseconds(double milliseconds) noexcept;
+  void SetGlobalSearchEnabled(bool enabled) noexcept;
   void ObserveEvent(const MidiTrainingEvent& event) noexcept;
   bool IsReady() const noexcept;
   bool Match(const MidiTrainingEvent& event, TrainingHand& hand) noexcept;
@@ -35,13 +36,21 @@ private:
     std::size_t matchedLiveCount = 0;
   };
 
+  bool FindGlobalMatch(
+    const std::vector<LiveNote>& notes,
+    std::size_t& targetIndex,
+    double& cost) const noexcept;
+
   NeuralSequenceModel mModel;
   std::vector<LiveNote> mLiveNotes;
+  std::vector<LiveNote> mGlobalSearchNotes;
   std::vector<AlignmentState> mAlignmentStates;
   std::uint64_t mLastEventSampleTime = 0;
   bool mHasLastEventSampleTime = false;
   double mResyncMilliseconds = 3000.0;
+  bool mGlobalSearchEnabled = true;
   std::size_t mTargetCursor = 0;
+  std::size_t mUnreliableCount = 0;
   double mSampleRate = 48000.0;
 };
 }

@@ -60,7 +60,8 @@ enum EParams
 	kParamRange = 12,
 	kAlgorithm = 13,
 	kNeuralLatency = 14,
-	kNumParams = 15
+	kGlobalSearch = 15,
+	kNumParams = 16
 };
 
 enum EControlTags
@@ -122,6 +123,7 @@ private:
 	iplug::igraphics::IVButtonControl* mPauseCaptureButton = nullptr;
 	iplug::igraphics::IControl* mDecayTimeControl = nullptr;
 	iplug::igraphics::IControl* mNeuralLatencyControl = nullptr;
+	iplug::igraphics::IControl* mGlobalSearchControl = nullptr;
 	intellisplit::NeuralFallbackLedControl* mNeuralFallbackLedControl = nullptr;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotActivity;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotNeuralLeftActivity;
@@ -161,9 +163,13 @@ private:
 	void DrainNeuralResults();
 	void DispatchDueNeuralEvents(std::int64_t blockEnd, int nFrames);
 	void SignalNeuralFallbackTimeout() noexcept;
+	void SignalNeuralIndicator(NeuralIndicatorEvent indicator) noexcept;
+	void RecordRoutingAssignment(int channel, intellisplit::MidiNote note,
+		intellisplit::HandAssignment assignment) noexcept;
+	bool PopRoutingAssignment(int channel, intellisplit::MidiNote note,
+		intellisplit::HandAssignment& assignment) noexcept;
 	bool ScheduleNeuralNote(int msgType, int note, int velocity, int channel,
 		std::uint64_t sampleTime, std::uint32_t requestId);
-	bool LoadNeuralModelFile(const char* path, std::string& error);
 	void UpdateNeuralControls();
 	void StartTrainingCapture(intellisplit::TrainingHand hand);
 	void ToggleTrainingCapturePause();
@@ -180,8 +186,20 @@ private:
 	iplug::igraphics::IVButtonControl* mMixModeButton = nullptr;
 	iplug::igraphics::IVButtonControl* mRightModeButton = nullptr;
 	std::uint8_t mChannelNoteByInputChannel[intellisplit::kNumChannels]{};
+	static constexpr std::size_t kMaxRoutingAssignmentsPerNote = 64;
+	std::array<
+		std::array<std::array<intellisplit::HandAssignment, kMaxRoutingAssignmentsPerNote>,
+			intellisplit::kNumKeys>,
+		intellisplit::kNumChannels> mRoutingAssignments{};
+	std::array<
+		std::array<std::uint32_t, intellisplit::kNumKeys>,
+		intellisplit::kNumChannels> mRoutingAssignmentCounts{};
+	std::array<
+		std::array<std::uint32_t, intellisplit::kNumKeys>,
+		intellisplit::kNumChannels> mRoutingAssignmentHeads{};
 	ThreadSafeVector<std::uint8_t> mLeftNotes;
 	ThreadSafeVector<std::uint8_t> mRightNotes;
+	ThreadSafeVector<std::uint8_t> mBothNotes;
 	std::int64_t mResetDeadlineSample = 0;
 	std::int64_t mCurrentSample = 0;
 	std::int64_t mNextEvolveSample = 0;

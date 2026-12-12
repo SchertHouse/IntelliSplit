@@ -34,6 +34,15 @@ public:
         remove_if([&](const T& item) { return item == value; });
     }
 
+    bool remove_one(const T& value) {
+        std::lock_guard<std::mutex> lock(mutex_);
+        const auto found = std::find(vec_.begin(), vec_.end(), value);
+        if (found == vec_.end())
+            return false;
+        vec_.erase(found);
+        return true;
+    }
+
     bool contains(const T& value) const {
         std::lock_guard<std::mutex> lock(mutex_);
         return std::find(vec_.begin(), vec_.end(), value) != vec_.end();

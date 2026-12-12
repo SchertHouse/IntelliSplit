@@ -43,6 +43,7 @@ public:
   void RequestModelClear();
   bool SubmitEvent(const MidiTrainingEvent& event, std::uint32_t requestId) noexcept;
   void SetResyncMilliseconds(double milliseconds) noexcept;
+  void SetGlobalSearchEnabled(bool enabled) noexcept;
   bool TryPopResult(NeuralInferenceResult& result) noexcept;
   NeuralModelStatus ModelStatus() const noexcept;
   std::string ModelError() const;
@@ -110,6 +111,7 @@ private:
   std::atomic<std::uint32_t> mDroppedEvents{0};
   std::atomic<std::uint32_t> mDroppedResults{0};
   std::atomic<std::uint32_t> mResyncMilliseconds{3000};
+  std::atomic<bool> mGlobalSearchEnabled{true};
   std::atomic<bool> mStopRequested{false};
   std::thread mThread;
   std::uint32_t mLastSessionId = 0;

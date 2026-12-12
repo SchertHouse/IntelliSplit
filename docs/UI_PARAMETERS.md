@@ -5,7 +5,8 @@
 | kParamPSmooth | Manopola DECAY TIME | 0-10000 ms, 500 ms | Decadimento dell'algoritmo tradizionale e del fallback Neural; non modifica le barre Neural |
 | kParamRange | Manopola HAND REACH (ST) | 0-24 semitoni, 12 | Ampiezza di ricerca del confine di assegnazione |
 | kAlgorithm | Selettore ALGORITHM | Dynamic (0), Smooth Dynamic (1), Neural (2) | Strategia di assegnazione delle mani |
-| kNeuralLatency | Manopola NEURAL LATENCY (solo Neural) | 0-100 ms, 10 ms | Ritardo massimo per l'inferenza asincrona; allo scadere usa il fallback tradizionale |
+| kNeuralLatency | Manopola LATENCY (solo Neural) | 0-100 ms, 10 ms | Ritardo massimo per l'inferenza asincrona; allo scadere usa il fallback tradizionale |
+| kGlobalSearch | Checkbox GLOBAL (solo Neural) | ON/OFF, ON | Abilita la ricerca globale della posizione intermedia quando il matching corrente perde affidabilità |
 
 Il LED accanto a `NEURAL LATENCY` lampeggia in rosso quando il matcher non restituisce una classificazione entro la latenza impostata.
 
@@ -29,7 +30,7 @@ Il menu `ALGORITHM` cambia strategia al successivo blocco/evento DSP. Se ci sono
 
 `SAVE` esporta tutti i parametri del plug-in in un file `.isplitpreset`; incorpora anche i byte del modello sequenziale, se caricato. `LOAD` valida parametri e modello prima di applicare i cambiamenti e non modifica lo stato se il file non è valido. Un caricamento rilascia prima le note sui canali correnti e azzera lo stato dell'algoritmo sul DSP.
 
-Il pulsante `LOAD CSV` importa il CSV sequenziale esportato da `EXPORT`; il file deve contenere righe RIGHT, LEFT e FULL e può essere usato direttamente con `TRAIN`. `LOAD MODEL` importa un modello sequenziale compatibile; il modello è validato e caricato su thread non realtime. `RIGHT` e `LEFT` avviano sessioni di acquisizione delle mani; `FULL` registra il brano completo da allineare; `PAUSE / RESUME`, `STOP` ed `EXPORT` gestiscono la raccolta CSV.
+Il pulsante `LOAD CSV` importa il CSV sequenziale esportato da `EXPORT CSV`; il file deve contenere righe RIGHT, LEFT e FULL e può essere usato direttamente con `TRAIN`. Il modello viene conservato dentro il preset tramite `SAVE` e ripristinato tramite `LOAD`. `RIGHT` e `LEFT` avviano sessioni di acquisizione delle mani; `FULL` registra il brano completo da allineare; `PAUSE / RESUME`, `STOP` ed `EXPORT CSV` gestiscono la raccolta CSV.
 
 ## Decay Time
 Registrato in millisecondi e controllato visivamente da `IVKnobControl`; determina il decadimento dell'attività in `Dynamic`, `Smooth Dynamic` e nel fallback tradizionale di Neural. Le barre colorate della visualizzazione Neural hanno invece un decadimento fisso di 10 secondi.

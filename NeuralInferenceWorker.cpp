@@ -16,6 +16,12 @@ constexpr std::size_t kMatcherSearchAhead = 24;
 constexpr std::size_t kMatcherSearchBehind = 8;
 constexpr std::size_t kMatcherBeamWidth = 64;
 constexpr double kMatcherGapPenalty = 0.75;
+constexpr std::size_t kGlobalSearchWindowSize = 8;
+constexpr std::size_t kGlobalSearchMinimumNotes = 8;
+constexpr std::size_t kReliabilitySuspicionCount = 3;
+constexpr double kReliabilityMargin = 0.05;
+constexpr double kGlobalSearchMaximumCost = 2.5;
+constexpr double kGlobalSearchMinimumMargin = 0.1;
 
 double IntervalCost(std::uint64_t left, std::uint64_t right, double sampleRate) noexcept
 {
@@ -49,6 +55,7 @@ void NeuralSequenceMatcher::Clear() noexcept
 {
   mModel.targetNotes.clear();
   mLiveNotes.clear();
+  mGlobalSearchNotes.clear();
   mAlignmentStates.clear();
   mLastEventSampleTime = 0;
   mHasLastEventSampleTime = false;
@@ -59,15 +66,22 @@ void NeuralSequenceMatcher::Reset(double sampleRate) noexcept
 {
   mSampleRate = sampleRate > 0.0 ? sampleRate : 48000.0;
   mLiveNotes.clear();
+  mGlobalSearchNotes.clear();
   mAlignmentStates = {AlignmentState{}};
   mLastEventSampleTime = 0;
   mHasLastEventSampleTime = false;
   mTargetCursor = 0;
+  mUnreliableCount = 0;
 }
 
 void NeuralSequenceMatcher::SetResyncMilliseconds(double milliseconds) noexcept
 {
   mResyncMilliseconds = milliseconds >= 0.0 ? milliseconds : 0.0;
+}
+
+void NeuralSequenceMatcher::SetGlobalSearchEnabled(bool enabled) noexcept
+{
+  mGlobalSearchEnabled = enabled;
 }
 
 void NeuralSequenceMatcher::ObserveEvent(const MidiTrainingEvent& event) noexcept
@@ -81,8 +95,10 @@ void NeuralSequenceMatcher::ObserveEvent(const MidiTrainingEvent& event) noexcep
       event.sampleTime - mLastEventSampleTime >= resyncSilenceSamples)
   {
     mLiveNotes.clear();
+    mGlobalSearchNotes.clear();
     mAlignmentStates = {AlignmentState{}};
     mTargetCursor = 0;
+    mUnreliableCount = 0;
   }
   mLastEventSampleTime = event.sampleTime;
   mHasLastEventSampleTime = true;
@@ -91,6 +107,74 @@ void NeuralSequenceMatcher::ObserveEvent(const MidiTrainingEvent& event) noexcep
 bool NeuralSequenceMatcher::IsReady() const noexcept
 {
   return !mModel.targetNotes.empty();
+}
+
+bool NeuralSequenceMatcher::FindGlobalMatch(
+  const std::vector<LiveNote>& notes,
+  std::size_t& targetIndex,
+  double& cost) const noexcept
+{
+  if (notes.size() < kGlobalSearchMinimumNotes ||
+      mModel.targetNotes.size() < kGlobalSearchWindowSize)
+    return false;
+
+  const std::size_t windowSize = std::min(kGlobalSearchWindowSize, notes.size());
+  const std::size_t liveStart = notes.size() - windowSize;
+  double bestCost = std::numeric_limits<double>::max();
+  double secondCost = std::numeric_limits<double>::max();
+  std::size_t bestTargetIndex = mModel.targetNotes.size();
+  for (std::size_t targetIndexCandidate = 0;
+       targetIndexCandidate + windowSize <= mModel.targetNotes.size();
+       ++targetIndexCandidate)
+  {
+    double candidateCost = 0.0;
+    bool valid = true;
+    for (std::size_t offset = 0; offset < windowSize; ++offset)
+    {
+      const LiveNote& live = notes[liveStart + offset];
+      const NeuralSequenceNote& target =
+        mModel.targetNotes[targetIndexCandidate + offset];
+      if (live.pitch != target.pitch)
+      {
+        valid = false;
+        break;
+      }
+      candidateCost += 0.1 * static_cast<double>(std::abs(
+        static_cast<int>(live.velocity) - static_cast<int>(target.velocity))) / 127.0;
+      if (offset > 0)
+      {
+        const LiveNote& previousLive = notes[liveStart + offset - 1];
+        const NeuralSequenceNote& previousTarget =
+          mModel.targetNotes[targetIndexCandidate + offset - 1];
+        candidateCost += IntervalCost(
+          live.sampleTime - previousLive.sampleTime,
+          target.sampleTime - previousTarget.sampleTime,
+          mSampleRate);
+      }
+    }
+    if (!valid)
+      continue;
+    candidateCost /= static_cast<double>(windowSize);
+    if (candidateCost < bestCost)
+    {
+      secondCost = bestCost;
+      bestCost = candidateCost;
+      bestTargetIndex = targetIndexCandidate;
+    }
+    else if (candidateCost < secondCost)
+    {
+      secondCost = candidateCost;
+    }
+  }
+
+  if (bestTargetIndex == mModel.targetNotes.size() ||
+      bestCost > kGlobalSearchMaximumCost ||
+      secondCost - bestCost < kGlobalSearchMinimumMargin)
+    return false;
+
+  targetIndex = bestTargetIndex + windowSize - 1;
+  cost = bestCost;
+  return true;
 }
 
 bool NeuralSequenceMatcher::Match(
@@ -102,7 +186,14 @@ bool NeuralSequenceMatcher::Match(
     return false;
 
   mLiveNotes.push_back({event.sampleTime, event.data1, event.data2});
+  mGlobalSearchNotes.push_back({event.sampleTime, event.data1, event.data2});
   std::stable_sort(mLiveNotes.begin(), mLiveNotes.end(),
+    [](const LiveNote& left, const LiveNote& right) {
+      if (left.sampleTime != right.sampleTime)
+        return left.sampleTime < right.sampleTime;
+      return left.pitch < right.pitch;
+    });
+  std::stable_sort(mGlobalSearchNotes.begin(), mGlobalSearchNotes.end(),
     [](const LiveNote& left, const LiveNote& right) {
       if (left.sampleTime != right.sampleTime)
         return left.sampleTime < right.sampleTime;
@@ -110,6 +201,10 @@ bool NeuralSequenceMatcher::Match(
     });
   if (mLiveNotes.size() > kMatcherWindowSize)
     mLiveNotes.erase(mLiveNotes.begin(), mLiveNotes.end() - kMatcherWindowSize);
+  if (mGlobalSearchNotes.size() > kGlobalSearchWindowSize * 2)
+    mGlobalSearchNotes.erase(
+      mGlobalSearchNotes.begin(),
+      mGlobalSearchNotes.end() - kGlobalSearchWindowSize * 2);
   const std::size_t windowSize = std::min(kMatcherWindowSize, mLiveNotes.size());
   std::vector<AlignmentState> nextStates;
   nextStates.reserve(mAlignmentStates.size() * kMatcherSearchAhead);
@@ -182,11 +277,66 @@ bool NeuralSequenceMatcher::Match(
   }
   mAlignmentStates = std::move(pruned);
 
-  const AlignmentState& best = mAlignmentStates.front();
-  if (best.targetCursor == 0 || best.matchedLiveCount != mLiveNotes.size())
+  const AlignmentState* bestMatched = nullptr;
+  const AlignmentState* secondMatched = nullptr;
+  for (const AlignmentState& state : mAlignmentStates)
+  {
+    if (state.matchedLiveCount != mLiveNotes.size())
+      continue;
+    if (!bestMatched)
+      bestMatched = &state;
+    else if (!secondMatched)
+    {
+      secondMatched = &state;
+      break;
+    }
+  }
+
+  if (!bestMatched)
     return false;
-  mTargetCursor = best.targetCursor;
-  hand = mModel.targetNotes[best.targetCursor - 1].hand;
+
+  bool reliable = bestMatched->targetCursor > mTargetCursor;
+  if (secondMatched)
+  {
+    const double bestAverage = bestMatched->cost /
+      static_cast<double>(bestMatched->matchedLiveCount);
+    const double secondAverage = secondMatched->cost /
+      static_cast<double>(secondMatched->matchedLiveCount);
+    reliable = reliable && secondAverage - bestAverage >= kReliabilityMargin;
+  }
+
+  if (reliable)
+  {
+    mUnreliableCount = 0;
+    mTargetCursor = bestMatched->targetCursor;
+  }
+  else
+  {
+    ++mUnreliableCount;
+  }
+
+  if (mUnreliableCount >= kReliabilitySuspicionCount)
+  {
+    if (!mGlobalSearchEnabled)
+    {
+      mUnreliableCount = 0;
+      return false;
+    }
+    std::size_t globalTargetIndex = 0;
+    double globalCost = 0.0;
+    if (FindGlobalMatch(mGlobalSearchNotes, globalTargetIndex, globalCost))
+    {
+      mTargetCursor = globalTargetIndex + 1;
+      mAlignmentStates = {
+        AlignmentState{mTargetCursor, globalCost, mLiveNotes.size()}};
+      mUnreliableCount = 0;
+      hand = mModel.targetNotes[globalTargetIndex].hand;
+      return true;
+    }
+    return false;
+  }
+
+  hand = mModel.targetNotes[bestMatched->targetCursor - 1].hand;
   return true;
 }
 
@@ -241,6 +391,11 @@ void NeuralInferenceWorker::SetResyncMilliseconds(double milliseconds) noexcept
   const double clamped = std::clamp(milliseconds, 0.0, 10000.0);
   mResyncMilliseconds.store(
     static_cast<std::uint32_t>(clamped), std::memory_order_relaxed);
+}
+
+void NeuralInferenceWorker::SetGlobalSearchEnabled(bool enabled) noexcept
+{
+  mGlobalSearchEnabled.store(enabled, std::memory_order_relaxed);
 }
 
 bool NeuralInferenceWorker::TryPopResult(NeuralInferenceResult& result) noexcept
@@ -353,6 +508,8 @@ void NeuralInferenceWorker::ProcessWorkItem(const WorkItem& item)
   mSampleRate = item.event.sampleRate > 0.0 ? item.event.sampleRate : 48000.0;
   mMatcher.SetResyncMilliseconds(
     static_cast<double>(mResyncMilliseconds.load(std::memory_order_relaxed)));
+  mMatcher.SetGlobalSearchEnabled(
+    mGlobalSearchEnabled.load(std::memory_order_relaxed));
   mMatcher.ObserveEvent(item.event);
   if (!mHasSession || item.event.sessionId != mLastSessionId)
   {
