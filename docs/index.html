@@ -1602,7 +1602,7 @@
       revealPage();
     } else {
       introVideo.addEventListener("ended", () => {
-        introDismissTimer = window.setTimeout(revealPage, 4000);
+        introDismissTimer = window.setTimeout(revealPage, 2000);
       }, { once: true });
       introVideo.addEventListener("error", revealPage, { once: true });
 
