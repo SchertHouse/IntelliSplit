@@ -4,6 +4,7 @@ Il plug-in espone una sola uscita MIDI. `LEFT HAND CH` e `RIGHT HAND CH` selezio
 
 ## Ingresso
 `ProcessMidiMsg` gestisce Note On, Note Off, Poly Aftertouch, Control Change, Pitch Wheel, Channel Aftertouch e Program Change.
+La build VST3 espone 16 canali MIDI in ingresso e in uscita, con parametri CC abilitati su tutti i canali.
 
 ## Note On
 Una Note On con velocity pari a zero viene interpretata come Note Off e segue il relativo percorso di rilascio; non crea una nuova assegnazione né invia una Note On in uscita.
@@ -36,9 +37,6 @@ Lo spostamento d'ottava può produrre una nota fuori da 0-127. In questo caso il
 **BUG-005: Poly Aftertouch senza transposizione**
 Poly Aftertouch viene instradato in base alla mano, ma usa il numero della nota originale senza applicare la transposizione configurata.
 
-**BUG-006: Mappatura del Pitch Wheel per canale**
-Il canale di ingresso 0 indirizza a entrambi i canali MIDI di uscita. Gli altri canali usano `channelNote[channel]`, ma l'array non viene inizializzato e il valore non viene cancellato alla Note Off.
-
 **BUG-007: Gestione della Off in modalità Mix**
 In Mix una Note On viene inviata a entrambe le mani e la nota viene memorizzata in entrambi i vettori. Una Note Off successiva invia Off ad entrambe e rimuove entrambi i valori.
 
@@ -49,7 +47,7 @@ Control Change viene inviato a entrambi i canali MIDI configurati. Un unico flag
 Il fan-out segue l'appartenenza alle mani attive. Se la nota è presente in entrambe, viene inviata a entrambi i canali MIDI. Per una nota già trasposta nel routing, l'evento di pressione non viene trasposto.
 
 ## Pitch Wheel
-Il canale di ingresso 0 invia il bend a entrambi i canali MIDI configurati. Gli altri canali usano l'ultima nota registrata per il canale di ingresso per scegliere la mano. Non usano la nota attualmente tenuta nello stato delle mani con identità dell'evento.
+Il Pitch Wheel viene inviato al canale di uscita dell'ultima Note On effettivamente inoltrata. Se quella nota è stata inviata a entrambe le mani in modalità Mix, il bend viene inviato a entrambi i canali. Prima della prima Note On valida, viene inviato ai canali configurati; la destinazione dell'ultima nota resta selezionata anche dopo il relativo Note Off e rimane quella realmente usata dalla nota fino alla successiva Note On valida.
 
 ## Channel Aftertouch
 Viene inviato a entrambi i canali MIDI configurati e non è specifico per il canale di ingresso.
@@ -60,4 +58,4 @@ Viene inviato a entrambi i canali MIDI configurati.
 ## Altri messaggi
 I messaggi MIDI System Common/System Real-Time, dati MPE oltre i casi supportati, SysEx e MTC seguono il ramo predefinito e non vengono inoltrati.
 
-Il plug-in dichiara `PLUG_DOES_MPE 1` in `config.h`, ma `ProcessMidiMsg` non implementa una logica di routing MPE specifica.
+Il plug-in dichiara `PLUG_DOES_MPE 0` in `config.h` e non interpreta l'espressione MPE per singola nota. Un dispositivo MPE può inviare note come MIDI classico, ma ogni Pitch Wheel segue la destinazione dell'ultima Note On inoltrata; l'espressione per-nota non viene preservata.

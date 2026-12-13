@@ -29,6 +29,16 @@ int NormalizedMidiStatus(const IMidiMsg& msg)
 		: status;
 }
 
+std::uint16_t MidiOutputChannelsMask(const intellisplit::MidiRoutingAssignment& assignment)
+{
+	std::uint16_t mask = 0;
+	if (assignment.left.active)
+		mask |= static_cast<std::uint16_t>(1u << assignment.left.channel);
+	if (assignment.right.active)
+		mask |= static_cast<std::uint16_t>(1u << assignment.right.channel);
+	return mask;
+}
+
 class IntelliSplitFaceplateControl final : public IControl
 {
 public:
@@ -298,6 +308,7 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 	GetParam(kAlgorithm)->InitEnum("Split Algorithm", 0, {"Dynamic", "Smooth Dynamic", "Neural"});
 	GetParam(kNeuralLatency)->InitDouble("Neural Latency", 12., 0., 100., 1., "ms");
 	GetParam(kGlobalSearch)->InitBool("Global Search", true);
+	GetParam(kCursorResistance)->InitDouble("Cursor Resistance", 0., 0., 100., 1., "%");
 	mNeuralInferenceWorker.SetGlobalSearchEnabled(true);
 	mSplitAlgorithm->Reset(static_cast<float>(GetParam(kSplit)->Value()));
 
@@ -370,6 +381,8 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		controlX = minRect.R + topControlGap;
 		const IRECT decayRect = IRECT::MakeXYWH(controlX, topRowY, 64.f, knobHeight);
 		controlX = decayRect.R + topControlGap;
+		const IRECT cursorResistanceRect = IRECT::MakeXYWH(controlX, topRowY, 64.f, knobHeight);
+		controlX = cursorResistanceRect.R + topControlGap;
 		const IRECT neuralLatencyRect = IRECT::MakeXYWH(controlX, topRowY, 64.f, knobHeight);
 		controlX = neuralLatencyRect.R + topControlGap;
 		const IRECT rangeRect = IRECT::MakeXYWH(controlX, topRowY, 68.f, knobHeight);
@@ -385,6 +398,12 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		decayTimeKnob->SetPointerThickness(3.5f);
 		mDecayTimeControl = decayTimeKnob;
 		pGraphics->AttachControl(decayTimeKnob);
+		auto cursorResistanceKnob = new IVKnobControl(
+			cursorResistanceRect, kCursorResistance, "RESIST.", knobStyle);
+		cursorResistanceKnob->SetPointerThickness(3.5f);
+		mCursorResistanceControl = cursorResistanceKnob;
+		pGraphics->AttachControl(cursorResistanceKnob);
+		cursorResistanceKnob->Hide(true);
 		auto neuralLatencyKnob = new IVKnobControl(neuralLatencyRect, kNeuralLatency, "LATENCY", knobStyle);
 		neuralLatencyKnob->SetPointerThickness(3.5f);
 		mNeuralLatencyControl = neuralLatencyKnob;
@@ -717,7 +736,7 @@ void IntelliSplit::ProcessBlock(sample**, sample**, int nFrames)
 	mCurrentSample = blockEnd;
 
 	if (!mSplitAlgorithm->IsJustReset() && !mSplitAlgorithm->HasHeldNotes() && mResetDeadlineSample <= blockEnd) {
-		const float splitPoint = GetParam(kSplit)->Value();
+		const float splitPoint = static_cast<float>(GetParam(kSplit)->Value());
 		mSplitAlgorithm->Reset(splitPoint);
 		mHighestNeuralLeftNote = -1;
 		mLowestNeuralRightNote = intellisplit::kNumKeys;
@@ -827,8 +846,6 @@ void IntelliSplit::ProcessMidiMsgImmediate(
 	{
 	case IMidiMsg::kNoteOn:
 	{
-		mChannelNoteByInputChannel[channel] = midiNote;
-
 		const float pSmooth = mSmoothingCoefficient.load(std::memory_order_relaxed);
 		const intellisplit::SplitParameters splitParameters = GetSplitParameters();
 		const auto assignment = hasNeuralDecision
@@ -841,7 +858,7 @@ void IntelliSplit::ProcessMidiMsgImmediate(
 			mSplitAlgorithm->NoteOn(midiNote, splitParameters, pSmooth);
 			UpdateNeuralFallbackSplit(note, neuralHand);
 		}
-		const int splitType = GetParam(kButtonGroup)->Value();
+		const int splitType = GetParam(kButtonGroup)->Int();
 		const bool useChannelMode = !hasNeuralDecision;
 
 		if (assignment == intellisplit::HandAssignment::Both)
@@ -878,6 +895,7 @@ void IntelliSplit::ProcessMidiMsgImmediate(
 			{
 				if (mMidiRouting.Record(channel, midiNote, routedNotes))
 				{
+					mLastNoteOutputChannelMask = MidiOutputChannelsMask(routedNotes);
 					if (sentRight)
 					{
 						RecordNeuralVisualizationNoteOn(note, false);
@@ -917,6 +935,7 @@ void IntelliSplit::ProcessMidiMsgImmediate(
 				}
 				if (mMidiRouting.Record(channel, midiNote, routedNotes))
 				{
+					mLastNoteOutputChannelMask = MidiOutputChannelsMask(routedNotes);
 					if (leftHand)
 						RecordNeuralVisualizationNoteOn(note, true);
 					else
@@ -1007,21 +1026,18 @@ void IntelliSplit::ProcessMidiMsgImmediate(
 
 	case IMidiMsg::kPitchWheel:
 	{
-		const int bendVal = msg.PitchWheel();
-
-		if (channel == 0)
+		const double bendVal = msg.PitchWheel();
+		std::uint16_t outputChannels = mLastNoteOutputChannelMask;
+		if (outputChannels == 0)
 		{
-			outMsg.MakePitchWheelMsg(bendVal, outCh1, msg.mOffset);
-			IMidiMsg outMsg2;
-			outMsg2.MakePitchWheelMsg(bendVal, outCh2, msg.mOffset);
-			SendMidiMsg(outMsg);
-			SendMidiMsg(outMsg2);
+			outputChannels = static_cast<std::uint16_t>(
+				(1u << outCh1) | (1u << outCh2));
 		}
-		else
+		for (int outputChannel = 0; outputChannel < intellisplit::kNumChannels; ++outputChannel)
 		{
-			const std::uint8_t noteOnChannel = mChannelNoteByInputChannel[channel];
-			outMsg.MakePitchWheelMsg(
-				bendVal, mMidiRouting.IsLeftHeld(noteOnChannel) ? outCh1 : outCh2, msg.mOffset);
+			if ((outputChannels & static_cast<std::uint16_t>(1u << outputChannel)) == 0)
+				continue;
+			outMsg.MakePitchWheelMsg(bendVal, outputChannel, msg.mOffset);
 			SendMidiMsg(outMsg);
 		}
 		break;
@@ -1506,6 +1522,9 @@ intellisplit::SplitParameters IntelliSplit::GetSplitParameters() const
 	parameters.range = static_cast<int>(GetParam(kParamRange)->Value());
 	parameters.minimumNote = GetParam(kOutputMin)->Int();
 	parameters.maximumNote = GetParam(kOutputMax)->Int();
+	const float resistance = static_cast<float>(GetParam(kCursorResistance)->Value() / 100.0);
+	parameters.maximumSplitPointStep = intellisplit::kMaximumSplitPointStep -
+		resistance * (intellisplit::kMaximumSplitPointStep - intellisplit::kMinimumSplitPointStep);
 	return parameters;
 }
 
@@ -1629,6 +1648,15 @@ void IntelliSplit::UpdateNeuralControls()
 		mNeuralLatencyControl->Hide(!neuralSelected);
 		mNeuralLatencyControl->SetDirty(false);
 	}
+	const int algorithm = GetParam(kAlgorithm)->Int();
+	const bool smoothOrNeuralSelected =
+		algorithm == static_cast<int>(kSmoothDynamicAlgorithmIndex) ||
+		algorithm == kNeuralAlgorithmIndex;
+	if (mCursorResistanceControl)
+	{
+		mCursorResistanceControl->Hide(!smoothOrNeuralSelected);
+		mCursorResistanceControl->SetDirty(false);
+	}
 	if (mGlobalSearchControl)
 	{
 		mGlobalSearchControl->Hide(!neuralSelected);
@@ -1665,7 +1693,7 @@ bool IntelliSplit::SavePresetFile(const char* path) const
 	if (!preset)
 		return false;
 
-	preset << "INTELLISPLIT_PRESET 3\n" << std::setprecision(17);
+	preset << "INTELLISPLIT_PRESET 4\n" << std::setprecision(17);
 	for (int paramIdx = 1; paramIdx < kNumParams; ++paramIdx)
 	{
 		if (paramIdx == kBarGraphControl)
@@ -1693,16 +1721,11 @@ bool IntelliSplit::LoadPresetFile(const char* path)
 	std::string signature;
 	int version = 0;
 	if (!(preset >> signature >> version) || signature != "INTELLISPLIT_PRESET" ||
-		(version != 1 && version != 2 && version != 3))
+		version != 4)
 		return false;
 
 	std::array<double, kNumParams> values{};
-	values[kNeuralLatency] = 10.0;
-	values[kGlobalSearch] = 1.0;
-	const int lastParamIdx = version == 1
-		? kAlgorithm
-		: version == 2 ? kNeuralLatency : kNumParams - 1;
-	for (int paramIdx = 1; paramIdx <= lastParamIdx; ++paramIdx)
+	for (int paramIdx = 1; paramIdx <= kCursorResistance; ++paramIdx)
 	{
 		if (paramIdx == kBarGraphControl)
 			continue;
@@ -1717,58 +1740,49 @@ bool IntelliSplit::LoadPresetFile(const char* path)
 	}
 
 	std::vector<std::uint8_t> modelBytes;
-	if (version >= 2)
-	{
-		constexpr std::uint64_t kMaxModelBytes = 64u * 1024u * 1024u;
-		std::string modelMarker;
-		std::uint64_t modelSize = 0;
-		if (!(preset >> modelMarker >> modelSize) || modelMarker != "MODEL_BYTES" ||
-			modelSize > kMaxModelBytes)
-			return false;
+	constexpr std::uint64_t kMaxModelBytes = 64u * 1024u * 1024u;
+	std::string modelMarker;
+	std::uint64_t modelSize = 0;
+	if (!(preset >> modelMarker >> modelSize) || modelMarker != "MODEL_BYTES" ||
+		modelSize > kMaxModelBytes)
+		return false;
 
-		char newline = 0;
-		if (!preset.get(newline) || newline != '\n')
+	char newline = 0;
+	if (!preset.get(newline) || newline != '\n')
+		return false;
+
+	try
+	{
+		modelBytes.resize(static_cast<std::size_t>(modelSize));
+	}
+	catch (const std::bad_alloc&)
+	{
+		return false;
+	}
+	if (modelSize > 0)
+	{
+		preset.read(reinterpret_cast<char*>(modelBytes.data()),
+			static_cast<std::streamsize>(modelBytes.size()));
+		if (!preset || static_cast<std::uint64_t>(preset.gcount()) != modelSize)
 			return false;
 
 		try
 		{
-			modelBytes.resize(static_cast<std::size_t>(modelSize));
+			intellisplit::NeuralSequenceModel sequenceModel;
+			std::string modelError;
+			if (!intellisplit::DeserializeNeuralSequenceModel(
+				modelBytes.data(), modelBytes.size(), sequenceModel, modelError))
+				return false;
 		}
 		catch (const std::bad_alloc&)
 		{
 			return false;
 		}
-		if (modelSize > 0)
-		{
-			preset.read(reinterpret_cast<char*>(modelBytes.data()),
-				static_cast<std::streamsize>(modelBytes.size()));
-			if (!preset || static_cast<std::uint64_t>(preset.gcount()) != modelSize)
-				return false;
-
-			try
-			{
-				intellisplit::NeuralSequenceModel sequenceModel;
-				std::string modelError;
-				if (!intellisplit::DeserializeNeuralSequenceModel(
-					modelBytes.data(), modelBytes.size(), sequenceModel, modelError))
-					return false;
-			}
-			catch (const std::bad_alloc&)
-			{
-				return false;
-			}
-		}
-
-		char trailingByte = 0;
-		if (preset.get(trailingByte) || !preset.eof())
-			return false;
 	}
-	else
-	{
-		std::string trailingData;
-		if (preset >> trailingData || !preset.eof())
-			return false;
-	}
+
+	char trailingByte = 0;
+	if (preset.get(trailingByte) || !preset.eof())
+		return false;
 
 	std::vector<std::uint8_t> workerModelBytes;
 	try
@@ -1832,6 +1846,7 @@ void IntelliSplit::OnUIClose()
 	mPauseCaptureButton = nullptr;
 	mDecayTimeControl = nullptr;
 	mNeuralLatencyControl = nullptr;
+	mCursorResistanceControl = nullptr;
 	mGlobalSearchControl = nullptr;
 	mNeuralFallbackLedControl = nullptr;
 	mPendingNeuralIndicator.store(NeuralIndicatorEvent::None, std::memory_order_release);

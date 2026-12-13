@@ -1219,7 +1219,7 @@
           <h3 data-i18n="dialog.smooth.heading">Movimento graduale</h3>
           <ul>
             <li data-i18n="dialog.smooth.point1">Ogni nuova posizione calcolata diventa un obiettivo, invece di spostare subito il confine.</li>
-            <li data-i18n="dialog.smooth.point2">A ogni aggiornamento DSP, circa 60 volte al secondo, il confine percorre al massimo 0,5 semitoni verso l'obiettivo, riducendo i salti durante il normale uso.</li>
+            <li data-i18n="dialog.smooth.point2">A ogni aggiornamento DSP, circa 60 volte al secondo, il cursore si sposta verso il target fino a 0,5 semitoni. La manopola RESIST. riduce il passo fino a 0,05 semitoni per aggiornamento; in modalità Neural regola il fallback Smooth Dynamic.</li>
             <li data-i18n="dialog.smooth.point3">Decay Time regola il decadimento dell'attività delle note, non la velocità di movimento del confine.</li>
             <li data-i18n="dialog.smooth.point4">Il reset esplicito a Init.Split resta immediato.</li>
           </ul>
@@ -1329,7 +1329,7 @@
         "dialog.smooth.description": "Smooth Dynamic reuses the Dynamic heuristic: it tracks note activity, calculates left and right candidates, and applies the same assignment and Range constraints.",
         "dialog.smooth.heading": "Gradual movement",
         "dialog.smooth.point1": "Each newly calculated position becomes a target instead of moving the split point immediately.",
-        "dialog.smooth.point2": "At each DSP update, about 60 times per second, the split point moves at most 0.5 semitones toward its target, reducing jumps during normal use.",
+        "dialog.smooth.point2": "At each DSP update, about 60 times per second, the cursor moves toward its target by up to 0.5 semitones. The RESIST. knob reduces the step to as little as 0.05 semitones per update; in Neural mode it controls the Smooth Dynamic fallback.",
         "dialog.smooth.point3": "Decay Time controls how note activity fades, not how quickly the split point moves.",
         "dialog.smooth.point4": "An explicit reset to Init.Split remains immediate.",
         "dialog.smooth.conclusion": "Neural uses Smooth Dynamic as a fallback when a classification is unavailable or not reliable enough within the configured latency.",

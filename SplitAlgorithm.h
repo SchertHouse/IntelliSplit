@@ -8,6 +8,8 @@
 namespace intellisplit
 {
 constexpr std::size_t kMidiNoteCount = 128;
+constexpr float kMinimumSplitPointStep = 0.05f;
+constexpr float kMaximumSplitPointStep = 0.5f;
 using MidiNote = std::uint8_t;
 
 struct SplitParameters
@@ -16,6 +18,7 @@ struct SplitParameters
   float threshold = 0.1f;
   int minimumNote = 0;
   int maximumNote = static_cast<int>(kMidiNoteCount) - 1;
+  float maximumSplitPointStep = kMaximumSplitPointStep;
 };
 
 enum class HandAssignment

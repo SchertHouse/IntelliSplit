@@ -3,6 +3,7 @@
 | Parametro | UI | Intervallo/predefinito iPlug2 | Uso |
 |---|---|---|---|
 | kParamPSmooth | Manopola DECAY TIME | 0-10000 ms, 500 ms | Decadimento dell'algoritmo tradizionale e del fallback Neural; non modifica le barre Neural |
+| kCursorResistance | Manopola RESIST. (Smooth Dynamic e Neural) | 0-100%, 0% | Limita il passo massimo del cursore da 0,5 a 0,05 semitoni per aggiornamento; Neural la usa nel fallback Smooth Dynamic |
 | kParamRange | Manopola HAND REACH (ST) | 0-24 semitoni, 12 | Ampiezza di ricerca del confine di assegnazione |
 | kAlgorithm | Selettore ALGORITHM | Dynamic (0), Smooth Dynamic (1), Neural (2) | Strategia di assegnazione delle mani |
 | kNeuralLatency | Manopola LATENCY (solo Neural) | 0-100 ms, 10 ms | Ritardo massimo per l'inferenza asincrona; allo scadere usa il fallback tradizionale |
@@ -37,6 +38,9 @@ Registrato in millisecondi e controllato visivamente da `IVKnobControl`; determi
 
 ## Hand Reach (ST)
 Registrato in semitoni con un limite superiore di 24; utilizzato nei calcoli dei confini candidati e delle sovrapposizioni tra le mani.
+
+## Cursor Resistance
+Un valore maggiore riduce il passo massimo del cursore a ogni aggiornamento DSP da 0,5 fino a 0,05 semitoni. Il valore 0% mantiene il movimento attuale; il parametro si applica anche al fallback Smooth Dynamic di Neural.
 
 ## Min/Max
 Sono due caselle indipendenti. Nessuna validazione impedisce visivamente `Min > Max`.

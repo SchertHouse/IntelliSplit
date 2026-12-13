@@ -62,7 +62,8 @@ enum EParams
 	kAlgorithm = 13,
 	kNeuralLatency = 14,
 	kGlobalSearch = 15,
-	kNumParams = 16
+	kCursorResistance = 16,
+	kNumParams = 17
 };
 
 enum EControlTags
@@ -139,6 +140,7 @@ private:
 	std::atomic<int> mPendingAlgorithmIndex{-1};
 	std::atomic<bool> mPresetLoadPending{false};
 	std::atomic<bool> mTrainingRoutingResetPending{false};
+	std::uint16_t mLastNoteOutputChannelMask = 0;
 	std::atomic<std::uint32_t> mPendingHandNoteReleases{0};
 	std::atomic<std::uint32_t> mNeuralScheduleOverflows{0};
 	std::atomic<std::uint32_t> mRoutingAssignmentOverflows{0};
@@ -148,6 +150,7 @@ private:
 	iplug::igraphics::IVButtonControl* mPauseCaptureButton = nullptr;
 	iplug::igraphics::IControl* mDecayTimeControl = nullptr;
 	iplug::igraphics::IControl* mNeuralLatencyControl = nullptr;
+	iplug::igraphics::IControl* mCursorResistanceControl = nullptr;
 	iplug::igraphics::IControl* mGlobalSearchControl = nullptr;
 	intellisplit::NeuralFallbackLedControl* mNeuralFallbackLedControl = nullptr;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotActivity;
@@ -218,7 +221,6 @@ private:
 	iplug::igraphics::IVButtonControl* mLeftModeButton = nullptr;
 	iplug::igraphics::IVButtonControl* mMixModeButton = nullptr;
 	iplug::igraphics::IVButtonControl* mRightModeButton = nullptr;
-	std::uint8_t mChannelNoteByInputChannel[intellisplit::kNumChannels]{};
 	intellisplit::MidiRoutingLedger mMidiRouting;
 	std::int64_t mResetDeadlineSample = 0;
 	std::int64_t mCurrentSample = 0;
