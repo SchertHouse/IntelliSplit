@@ -9,11 +9,11 @@
 | kNeuralLatency | Manopola LATENCY (solo Neural) | 0-100 ms, 10 ms | Ritardo massimo per l'inferenza asincrona; allo scadere usa il fallback tradizionale |
 | kGlobalSearch | Checkbox GLOBAL (solo Neural) | ON/OFF, ON | Abilita la ricerca globale della posizione intermedia quando il matching corrente perde affidabilità |
 
-Il LED accanto a `NEURAL LATENCY` lampeggia in rosso quando il matcher non restituisce una classificazione entro la latenza impostata.
+Il LED accanto a `NEURAL LATENCY` lampeggia in giallo quando l'inferenza non classifica la nota e viene applicato il fallback; lampeggia in rosso se il risultato non arriva entro la latenza impostata.
 
 Il riepilogo di `TRAIN` mostra quante Note On del brano FULL sono state allineate alle sequenze RIGHT/LEFT.
 
-Nel grafico `NOTE ACTIVITY`, Neural nasconde il cursore dello split e colora le note instradate a sinistra in azzurro e quelle a destra in rosa; la legenda appare sul grafico. Queste barre usano un decadimento visivo fisso di 10 secondi dopo il rilascio, indipendente da `DECAY TIME`. Selezionando `Dynamic` o `Smooth Dynamic` tornano il cursore e le barre tradizionali, con il decadimento impostato dalla manopola.
+Nel grafico `NOTE ACTIVITY`, Neural mostra il cursore dello split e colora le note instradate a sinistra in azzurro e quelle a destra in rosa; la legenda appare sul grafico. Il cursore salta alla posizione derivata da ogni Note On classificato; la resistenza si applica soltanto ai movimenti del fallback Smooth. Le barre Neural usano un decadimento visivo fisso di 10 secondi dopo il rilascio, indipendente da `DECAY TIME`. Selezionando `Dynamic` o `Smooth Dynamic` tornano le barre tradizionali, con il decadimento impostato dalla manopola.
 | kOutputMin | Casella Min | 0-127, 24 | Limite minimo della divisione |
 | kOutputMax | Casella Max | 0-127, 108 | Limite massimo della divisione |
 | kSplit | Casella INITIAL SPLIT POSITION | 0-127, 63 | Divisione iniziale e post-reset |

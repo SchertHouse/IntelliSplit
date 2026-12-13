@@ -166,8 +166,8 @@ private:
 	std::array<float, intellisplit::kNumKeys> mNeuralRightActivity{};
 	std::array<bool, intellisplit::kNumKeys> mNeuralLeftHeldNotes{};
 	std::array<bool, intellisplit::kNumKeys> mNeuralRightHeldNotes{};
-	int mHighestNeuralLeftNote = -1;
-	int mLowestNeuralRightNote = intellisplit::kNumKeys;
+	int mLastNeuralLeftNote = -1;
+	int mLastNeuralRightNote = -1;
 	std::atomic<bool> mCancelResetRequested{false};
 	std::uint32_t mLastUISnapshotSequence = 0;
 	std::array<ScheduledNeuralEvent, kNeuralScheduleCapacity> mNeuralSchedule{};

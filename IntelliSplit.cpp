@@ -557,7 +557,6 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		const float trainingButtonGap = 5.f;
 		const float trainingButtonWidth = (innerWidth - 4.f * trainingButtonGap) / 5.f;
 		const float trainingButtonHeight = 19.f;
-		const float exportWidth = 68.f;
 		const IRECT leftCaptureRect = IRECT::MakeXYWH(bounds.L + margin, trainingY,
 			trainingButtonWidth, trainingButtonHeight);
 		const IRECT rightCaptureRect = IRECT::MakeXYWH(leftCaptureRect.R + trainingButtonGap, trainingY,
@@ -601,10 +600,9 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		});
 		pGraphics->AttachControl(stopCaptureButton);
 
-		const float loadCsvWidth = 68.f;
 		const IRECT exportDatasetRect = IRECT::MakeXYWH(bounds.L + margin,
-			trainingY + trainingButtonHeight, exportWidth, trainingButtonHeight);
-		auto exportDatasetButton = new MomentaryButtonControl(exportDatasetRect, EmptyClickActionFunc, "EXPORT CSV", compactButtonStyle);
+			trainingY + trainingButtonHeight, trainingButtonWidth, trainingButtonHeight);
+		auto exportDatasetButton = new MomentaryButtonControl(exportDatasetRect, EmptyClickActionFunc, "EXPORT CSV", buttonStyle);
 		exportDatasetButton->SetActionFunction([this](IControl* pCaller) {
 			WDL_String fileName("IntelliSplitTraining.csv");
 			WDL_String path;
@@ -617,8 +615,8 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		pGraphics->AttachControl(exportDatasetButton);
 
 		const IRECT loadCsvRect = IRECT::MakeXYWH(exportDatasetRect.R + trainingButtonGap,
-			exportDatasetRect.T, loadCsvWidth, trainingButtonHeight);
-		auto loadCsvButton = new MomentaryButtonControl(loadCsvRect, EmptyClickActionFunc, "LOAD CSV", compactButtonStyle);
+			exportDatasetRect.T, trainingButtonWidth, trainingButtonHeight);
+		auto loadCsvButton = new MomentaryButtonControl(loadCsvRect, EmptyClickActionFunc, "LOAD CSV", buttonStyle);
 		loadCsvButton->SetActionFunction([this](IControl* pCaller) {
 			WDL_String fileName;
 			WDL_String path;
@@ -631,8 +629,8 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		pGraphics->AttachControl(loadCsvButton);
 
 		const IRECT clearDatasetRect = IRECT::MakeXYWH(loadCsvRect.R + trainingButtonGap,
-			exportDatasetRect.T, loadCsvWidth, trainingButtonHeight);
-		auto clearDatasetButton = new MomentaryButtonControl(clearDatasetRect, EmptyClickActionFunc, "CLEAR", compactButtonStyle);
+			exportDatasetRect.T, trainingButtonWidth, trainingButtonHeight);
+		auto clearDatasetButton = new MomentaryButtonControl(clearDatasetRect, EmptyClickActionFunc, "CLEAR", buttonStyle);
 		clearDatasetButton->SetActionFunction([this](IControl* pCaller) {
 			pCaller->GetUI()->ShowMessageBox(
 				"Clear all captured training examples? Exported CSV files and the loaded model will not be affected.",
@@ -658,8 +656,8 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		pGraphics->AttachControl(clearDatasetButton);
 
 		const IRECT trainModelRect = IRECT::MakeXYWH(clearDatasetRect.R + trainingButtonGap,
-			exportDatasetRect.T, loadCsvWidth, trainingButtonHeight);
-		auto trainModelButton = new MomentaryButtonControl(trainModelRect, EmptyClickActionFunc, "TRAIN", compactButtonStyle);
+			exportDatasetRect.T, trainingButtonWidth, trainingButtonHeight);
+		auto trainModelButton = new MomentaryButtonControl(trainModelRect, EmptyClickActionFunc, "TRAIN", buttonStyle);
 		trainModelButton->SetActionFunction([this](IControl*) {
 			StartNativeTraining();
 		});
@@ -738,8 +736,8 @@ void IntelliSplit::ProcessBlock(sample**, sample**, int nFrames)
 	if (!mSplitAlgorithm->IsJustReset() && !mSplitAlgorithm->HasHeldNotes() && mResetDeadlineSample <= blockEnd) {
 		const float splitPoint = static_cast<float>(GetParam(kSplit)->Value());
 		mSplitAlgorithm->Reset(splitPoint);
-		mHighestNeuralLeftNote = -1;
-		mLowestNeuralRightNote = intellisplit::kNumKeys;
+		mLastNeuralLeftNote = -1;
+		mLastNeuralRightNote = -1;
 		publishUISnapshot = true;
 	}
 
@@ -1090,8 +1088,13 @@ bool IntelliSplit::ScheduleNeuralNote(
 			mNeuralScheduleHead = (mNeuralScheduleHead + 1) % kNeuralScheduleCapacity;
 			--mNeuralScheduleCount;
 
-			if (pending.noteOn && !pending.hasResult)
-				SignalNeuralFallbackTimeout();
+			if (pending.noteOn)
+			{
+				if (!pending.hasResult)
+					SignalNeuralFallbackTimeout();
+				else if (!pending.hasClassification)
+					SignalNeuralIndicator(NeuralIndicatorEvent::Uncertain);
+			}
 
 			IMidiMsg pendingMsg;
 			if (pending.noteOn)
@@ -1164,8 +1167,6 @@ void IntelliSplit::DrainNeuralResults()
 		scheduled.hasResult = true;
 		scheduled.hasClassification = result.classified;
 		scheduled.hand = result.hand;
-		if (result.inferenceCompleted && !result.classified)
-			SignalNeuralIndicator(NeuralIndicatorEvent::Uncertain);
 	}
 }
 
@@ -1181,8 +1182,13 @@ void IntelliSplit::DispatchDueNeuralEvents(std::int64_t blockEnd, int nFrames)
 		mNeuralScheduleHead = (mNeuralScheduleHead + 1) % kNeuralScheduleCapacity;
 		--mNeuralScheduleCount;
 
-		if (scheduled.noteOn && !scheduled.hasResult)
-			SignalNeuralFallbackTimeout();
+		if (scheduled.noteOn)
+		{
+			if (!scheduled.hasResult)
+				SignalNeuralFallbackTimeout();
+			else if (!scheduled.hasClassification)
+				SignalNeuralIndicator(NeuralIndicatorEvent::Uncertain);
+		}
 
 		const std::int64_t dueSample = static_cast<std::int64_t>(scheduled.dueSample);
 		const int offset = static_cast<int>(std::clamp<std::int64_t>(
@@ -1418,20 +1424,22 @@ void IntelliSplit::UpdateNeuralFallbackSplit(int note, intellisplit::TrainingHan
 	if (note < 0 || note >= intellisplit::kNumKeys)
 		return;
 
+	float splitPoint;
 	if (hand == intellisplit::TrainingHand::Left)
-		mHighestNeuralLeftNote = std::max(mHighestNeuralLeftNote, note);
+		mLastNeuralLeftNote = note;
 	else
-		mLowestNeuralRightNote = std::min(mLowestNeuralRightNote, note);
+		mLastNeuralRightNote = note;
 
-	if (mHighestNeuralLeftNote < 0 ||
-		mLowestNeuralRightNote >= intellisplit::kNumKeys ||
-		mHighestNeuralLeftNote >= mLowestNeuralRightNote)
-		return;
+	if (mLastNeuralLeftNote >= 0 && mLastNeuralRightNote >= 0)
+		splitPoint = static_cast<float>(mLastNeuralLeftNote + mLastNeuralRightNote) * 0.5f;
+	else if (mLastNeuralLeftNote >= 0)
+		splitPoint = static_cast<float>(mLastNeuralLeftNote) + 0.5f;
+	else
+		splitPoint = static_cast<float>(mLastNeuralRightNote) - 0.5f;
 
 	const auto splitParameters = GetSplitParameters();
-	const float midpoint = static_cast<float>(mHighestNeuralLeftNote + mLowestNeuralRightNote) * 0.5f;
 	mSplitAlgorithm->SetSplitPointImmediately(std::clamp(
-		midpoint,
+		splitPoint,
 		static_cast<float>(splitParameters.minimumNote),
 		static_cast<float>(splitParameters.maximumNote)));
 }
@@ -1500,8 +1508,8 @@ void IntelliSplit::ApplyPendingUICommands()
 	if (neuralModeChanged || trainingRoutingResetPending || presetLoadPending)
 	{
 		ResetNeuralVisualization();
-		mHighestNeuralLeftNote = -1;
-		mLowestNeuralRightNote = intellisplit::kNumKeys;
+		mLastNeuralLeftNote = -1;
+		mLastNeuralRightNote = -1;
 	}
 	mSplitAlgorithm->Reset(static_cast<float>(GetParam(kSplit)->Value()));
 	PublishUISnapshot();
