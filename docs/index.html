@@ -1244,6 +1244,7 @@
             <li data-i18n="dialog.neural.point3">Segue prima una finestra locale; dopo tre note consecutive senza un allineamento affidabile, cerca un riallineamento globale usando una finestra di otto note, privilegiando la zona attesa senza escludere una corrispondenza migliore altrove.</li>
             <li data-i18n="dialog.neural.point4">Le Note On e Note Off attendono il tempo impostato da 0 a 100 ms per consentire il completamento dell'inferenza.</li>
             <li data-i18n="dialog.neural.point5">Una classificazione affidabile aggiorna anche lo storico della modalità di riserva: il confine Smooth Dynamic viene portato al punto medio tra la nota sinistra più alta e la destra più bassa, entro i limiti Min/Max.</li>
+            <li data-i18n="dialog.neural.point6">Il LED accanto a LATENCY lampeggia per circa 1,5 secondi: in giallo se arriva un risultato ma la nota non è classificabile, in rosso se l'inferenza supera la latenza e scatta il fallback per timeout.</li>
           </ul>
           <p data-i18n="dialog.neural.conclusion">Se il sistema di confronto non produce una classificazione affidabile entro la latenza, la nota viene gestita da Smooth Dynamic; il suo confine può così ripartire dal punto di separazione appreso dalle decisioni Neural affidabili precedenti.</p>
         </div>
@@ -1341,6 +1342,7 @@
         "dialog.neural.point3": "It first follows a local window. After three consecutive notes without a reliable alignment, it searches for a global realignment using an eight-note window, favoring the expected area without ruling out a better match elsewhere.",
         "dialog.neural.point4": "Note On and Note Off events wait for the configured 0 to 100 ms to allow inference to complete.",
         "dialog.neural.point5": "A reliable classification also updates the fallback history: the Smooth Dynamic split point moves to the midpoint between the highest left-hand note and the lowest right-hand note, within the Min/Max limits.",
+        "dialog.neural.point6": "The LED next to LATENCY flashes for about 1.5 seconds: yellow when a result arrives but the note cannot be classified, and red when inference exceeds the latency and triggers the timeout fallback.",
         "dialog.neural.conclusion": "If the matcher cannot produce a reliable classification within the latency, Smooth Dynamic handles the note. Its split point can then resume from the split learned from previous reliable Neural decisions.",
         "image.dialog": "Enlarged IntelliSplit interface",
         "image.close": "Close image",

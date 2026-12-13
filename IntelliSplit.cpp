@@ -1026,6 +1026,11 @@ void IntelliSplit::ProcessMidiMsgImmediate(
 	{
 		const double bendVal = msg.PitchWheel();
 		std::uint16_t outputChannels = mLastNoteOutputChannelMask;
+		if (bendVal == 0.0)
+		{
+			outputChannels |= static_cast<std::uint16_t>(
+				(1u << outCh1) | (1u << outCh2));
+		}
 		if (outputChannels == 0)
 		{
 			outputChannels = static_cast<std::uint16_t>(

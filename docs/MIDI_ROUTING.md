@@ -5,6 +5,7 @@ Il plug-in espone una sola uscita MIDI. `LEFT HAND CH` e `RIGHT HAND CH` selezio
 ## Ingresso
 `ProcessMidiMsg` gestisce Note On, Note Off, Poly Aftertouch, Control Change, Pitch Wheel, Channel Aftertouch e Program Change.
 La build VST3 espone 16 canali MIDI in ingresso e in uscita, con parametri CC abilitati su tutti i canali.
+Pitch Bend e Modulation Wheel vengono instradati nello stesso modo qualunque algoritmo sia selezionato. In modalità Neural questi controller non aspettano la latenza d'inferenza, che si applica alle Note On/Off.
 
 ## Note On
 Una Note On con velocity pari a zero viene interpretata come Note Off e segue il relativo percorso di rilascio; non crea una nuova assegnazione né invia una Note On in uscita.
@@ -43,11 +44,14 @@ In Mix una Note On viene inviata a entrambe le mani e la nota viene memorizzata 
 ## Control Change
 Control Change viene inviato a entrambi i canali MIDI configurati. Un unico flag globale `fromUI` intercetta gli eventi All Notes Off provenienti dai gestori UI di canale/trasposizione e inoltra l'evento con il canale di ingresso, anziché usare il normale fan-out.
 
+## Modulation Wheel (CC 1)
+La Modulation Wheel viene inoltrata con il valore ricevuto, senza trasformazioni, a entrambi i canali d'uscita configurati. Il routing è identico in Dynamic, Smooth Dynamic e Neural; non modifica il punto di divisione e non viene ritardata dalla latenza Neural.
+
 ## Poly Aftertouch
 Il fan-out segue l'appartenenza alle mani attive. Se la nota è presente in entrambe, viene inviata a entrambi i canali MIDI. Per una nota già trasposta nel routing, l'evento di pressione non viene trasposto.
 
-## Pitch Wheel
-Il Pitch Wheel viene inviato al canale di uscita dell'ultima Note On effettivamente inoltrata. Se quella nota è stata inviata a entrambe le mani in modalità Mix, il bend viene inviato a entrambi i canali. Prima della prima Note On valida, viene inviato ai canali configurati; la destinazione dell'ultima nota resta selezionata anche dopo il relativo Note Off e rimane quella realmente usata dalla nota fino alla successiva Note On valida.
+## Pitch Bend (Pitch Wheel)
+Il Pitch Bend viene inviato al canale d'uscita dell'ultima Note On effettivamente inoltrata. Se quella nota è stata inviata a entrambe le mani in modalità Mix, il bend viene inviato a entrambi i canali. Prima della prima Note On valida, viene inviato ai canali configurati; la destinazione dell'ultima nota resta selezionata anche dopo il relativo Note Off e rimane quella realmente usata dalla nota fino alla successiva Note On valida. Quando il Pitch Bend torna al centro, il valore neutro viene inviato a entrambi i canali configurati e anche al canale dell'ultima nota, se diverso, così da azzerare eventuali bend rimasti attivi. Questo comportamento vale per tutti gli algoritmi e non è ritardato dalla latenza Neural.
 
 ## Channel Aftertouch
 Viene inviato a entrambi i canali MIDI configurati e non è specifico per il canale di ingresso.

@@ -9,7 +9,7 @@
 | kNeuralLatency | Manopola LATENCY (solo Neural) | 0-100 ms, 10 ms | Ritardo massimo per l'inferenza asincrona; allo scadere usa il fallback tradizionale |
 | kGlobalSearch | Checkbox GLOBAL (solo Neural) | ON/OFF, ON | Abilita la ricerca globale della posizione intermedia quando il matching corrente perde affidabilità |
 
-Il LED accanto a `NEURAL LATENCY` lampeggia in giallo quando l'inferenza non classifica la nota e viene applicato il fallback; lampeggia in rosso se il risultato non arriva entro la latenza impostata.
+Il LED accanto a `NEURAL LATENCY` segnala per circa 1,5 secondi quando viene applicato il fallback: lampeggia in giallo se arriva un risultato ma la nota non è classificabile, e in rosso se il risultato non arriva entro la latenza impostata.
 
 Il riepilogo di `TRAIN` mostra quante Note On del brano FULL sono state allineate alle sequenze RIGHT/LEFT.
 
