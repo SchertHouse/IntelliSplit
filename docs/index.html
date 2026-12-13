@@ -43,6 +43,92 @@
       -webkit-font-smoothing: antialiased;
     }
 
+    body.intro-active {
+      overflow: hidden;
+    }
+
+    .intro-screen {
+      position: fixed;
+      z-index: 10000;
+      inset: 0;
+      overflow: hidden;
+      background: #000;
+      opacity: 1;
+      transition: opacity 900ms ease;
+    }
+
+    .intro-screen.is-fading {
+      opacity: 0;
+      pointer-events: none;
+    }
+
+    .intro-screen[hidden] {
+      display: none;
+    }
+
+    .intro-video {
+      display: block;
+      width: 100%;
+      height: 100%;
+      background: #000;
+      object-fit: cover;
+    }
+
+    .intro-controls {
+      position: absolute;
+      right: max(20px, env(safe-area-inset-right));
+      bottom: max(20px, env(safe-area-inset-bottom));
+      display: flex;
+      gap: 10px;
+    }
+
+    .intro-control {
+      display: inline-flex;
+      align-items: center;
+      justify-content: center;
+      min-width: 46px;
+      min-height: 46px;
+      padding: 0 16px;
+      border: 1px solid rgba(255, 255, 255, 0.45);
+      border-radius: 999px;
+      background: rgba(15, 19, 22, 0.72);
+      color: #fff;
+      font: inherit;
+      font-size: 0.76rem;
+      font-weight: 700;
+      letter-spacing: 0.08em;
+      cursor: pointer;
+      backdrop-filter: blur(8px);
+    }
+
+    .intro-control:hover {
+      background: rgba(35, 42, 47, 0.9);
+    }
+
+    .intro-control:focus-visible {
+      outline: 2px solid var(--teal);
+      outline-offset: 3px;
+    }
+
+    .intro-audio {
+      width: 46px;
+      padding: 0;
+    }
+
+    .intro-audio svg {
+      width: 20px;
+      height: 20px;
+    }
+
+    .intro-audio .audio-on,
+    .intro-audio[aria-pressed="true"] .audio-off {
+      display: none;
+    }
+
+    .intro-audio[aria-pressed="true"] .audio-on {
+      display: block;
+    }
+
     a {
       color: inherit;
     }
@@ -1006,8 +1092,45 @@
       }
     }
   </style>
+  <noscript>
+    <style>
+      .intro-screen { display: none !important; }
+      body.intro-active { overflow: auto; }
+    </style>
+  </noscript>
 </head>
-<body>
+<body class="intro-active">
+  <div class="intro-screen" id="intro-screen">
+    <video
+      class="intro-video"
+      id="intro-video"
+      autoplay
+      muted
+      playsinline
+      preload="auto"
+      poster="media/intellisplit-promo-poster.jpg"
+      aria-hidden="true"
+    >
+      <source src="media/intellisplit-promo.mp4" type="video/mp4" />
+    </video>
+    <div class="intro-controls">
+      <button
+        class="intro-control intro-audio"
+        id="intro-audio"
+        type="button"
+        aria-label="Attiva o disattiva l'audio del video"
+        aria-pressed="false"
+        data-i18n-aria-label="intro.audio"
+      >
+        <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+          <path d="M4 9v6h4l5 4V5L8 9H4Z" stroke="currentColor" stroke-width="1.7" stroke-linejoin="round" />
+          <path class="audio-off" d="m17 9 5 6m0-6-5 6" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+          <path class="audio-on" d="M16 9a5 5 0 0 1 0 6m3-9a9 9 0 0 1 0 12" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" />
+        </svg>
+      </button>
+      <button class="intro-control" id="intro-skip" type="button" data-i18n="intro.skip">Salta video</button>
+    </div>
+  </div>
   <div class="page-shell">
     <header class="topbar">
       <a class="brand" href="#" aria-label="Pagina iniziale IntelliSplit" data-i18n-aria-label="brand.home">
@@ -1278,6 +1401,8 @@
     const translations = {
       en: {
         "brand.home": "IntelliSplit home",
+        "intro.audio": "Toggle video audio",
+        "intro.skip": "Skip intro",
         "language.label": "Language",
         "language.group": "Select language",
         "language.italian": "Switch to Italian",
@@ -1438,6 +1563,53 @@
         if (event.target === dialog) dialog.close();
       });
     });
+
+    const introScreen = document.querySelector("#intro-screen");
+    const introVideo = document.querySelector("#intro-video");
+    const introAudioButton = document.querySelector("#intro-audio");
+    const introSkipButton = document.querySelector("#intro-skip");
+    const reducedMotion = window.matchMedia("(prefers-reduced-motion: reduce)").matches;
+    let introDismissTimer = 0;
+    let introIsDismissing = false;
+
+    function revealPage() {
+      if (introIsDismissing) return;
+      introIsDismissing = true;
+      window.clearTimeout(introDismissTimer);
+
+      if (reducedMotion) {
+        introScreen.hidden = true;
+        introVideo.pause();
+        document.body.classList.remove("intro-active");
+        return;
+      }
+
+      introScreen.classList.add("is-fading");
+      window.setTimeout(() => {
+        introScreen.hidden = true;
+        introVideo.pause();
+        document.body.classList.remove("intro-active");
+      }, 900);
+    }
+
+    introSkipButton.addEventListener("click", revealPage);
+    introAudioButton.addEventListener("click", () => {
+      introVideo.muted = !introVideo.muted;
+      introAudioButton.setAttribute("aria-pressed", String(!introVideo.muted));
+    });
+
+    if (reducedMotion) {
+      revealPage();
+    } else {
+      introVideo.addEventListener("ended", () => {
+        introDismissTimer = window.setTimeout(revealPage, 4000);
+      }, { once: true });
+      introVideo.addEventListener("error", revealPage, { once: true });
+
+      const playRequest = introVideo.play();
+      if (playRequest && typeof playRequest.catch === "function")
+        playRequest.catch(revealPage);
+    }
   </script>
 </body>
 </html>
