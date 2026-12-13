@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#181d22" />
-  <meta name="description" content="IntelliSplit distribuisce le note su due canali MIDI della stessa uscita. Due parametri aiutano ad affinare la precisione dello split." />
+  <meta name="description" content="IntelliSplit separa le mani su due canali MIDI con gli algoritmi Dynamic, Smooth Dynamic e Neural, addestrabile sul tuo brano." />
   <title>IntelliSplit</title>
   <style>
     :root {
@@ -224,6 +224,29 @@
       text-underline-offset: 5px;
     }
 
+    .algorithm-link {
+      display: inline;
+      padding: 0;
+      border: 0;
+      background: none;
+      color: var(--teal);
+      font: inherit;
+      text-decoration: underline;
+      text-decoration-color: rgba(54, 226, 218, 0.55);
+      text-underline-offset: 0.18em;
+      cursor: pointer;
+    }
+
+    .algorithm-link:hover {
+      color: var(--amber-bright);
+    }
+
+    .algorithm-link:focus-visible {
+      border-radius: 2px;
+      outline: 2px solid var(--teal);
+      outline-offset: 3px;
+    }
+
     .format-note {
       margin: 16px 0 0;
       color: #7f8b92;
@@ -325,16 +348,22 @@
       opacity: 0.75;
     }
 
+    .keybed-wrap {
+      position: relative;
+    }
+
     .keybed {
       position: relative;
       height: 94px;
       overflow: hidden;
       border: 1px solid rgba(232, 236, 238, 0.18);
+      border-right: 0;
       border-radius: 7px;
       background:
         repeating-linear-gradient(90deg, transparent 0 6.95%, rgba(24, 29, 34, 0.85) 6.95% 7.142857%),
-        linear-gradient(90deg, rgba(54, 226, 218, 0.75) 0 52%, rgba(230, 143, 55, 0.8) 52% 100%),
+        linear-gradient(90deg, rgba(54, 226, 218, 0.75) 0 52%, #e39e58 52% 100%),
         #d6dcde;
+      background-clip: padding-box;
     }
 
     .black-keys {
@@ -342,7 +371,7 @@
       top: 0;
       left: 0;
       width: 100%;
-      height: 54%;
+      height: calc(54% + 3px);
       z-index: 1;
       pointer-events: none;
     }
@@ -354,7 +383,6 @@
       height: 100%;
       border-radius: 0 0 3px 3px;
       background: linear-gradient(90deg, #151a1e, #252d33 38%, #101418);
-      box-shadow: 0 2px 3px rgba(0, 0, 0, 0.45);
     }
 
     .black-keys span:nth-child(1) { left: 5%; }
@@ -373,23 +401,37 @@
       top: 0;
       bottom: 0;
       left: 52%;
-      width: 3px;
+      width: 4px;
       z-index: 2;
-      background: #fff3d4;
-      box-shadow: 0 0 14px rgba(255, 188, 94, 0.85);
+      background: #0d1317;
     }
 
-    .split-marker::before {
+    .split-marker::after {
       position: absolute;
       top: 0;
+      bottom: 0;
       left: 50%;
-      width: 0;
-      height: 0;
-      border-top: 9px solid #fff3d4;
-      border-right: 7px solid transparent;
-      border-left: 7px solid transparent;
+      width: 2px;
+      background: repeating-linear-gradient(
+        to bottom,
+        var(--teal) 0 3px,
+        transparent 3px 6px
+      );
       content: "";
       transform: translateX(-50%);
+    }
+
+    .split-pointer {
+      position: absolute;
+      bottom: -12px;
+      left: calc(52% + 2.32px);
+      width: 0;
+      height: 0;
+      border-bottom: 9px solid var(--teal);
+      border-right: 7px solid transparent;
+      border-left: 7px solid transparent;
+      transform: translateX(-50%);
+      filter: drop-shadow(0 0 1px #0d1317) drop-shadow(0 0 5px rgba(54, 226, 218, 0.55));
     }
 
     .panel-footer {
@@ -401,7 +443,52 @@
     }
 
     .panel-footer span:nth-child(2) {
-      color: var(--amber-bright);
+      color: var(--teal);
+    }
+
+    .interface-showcase {
+      display: grid;
+      grid-template-columns: repeat(2, minmax(0, 1fr));
+      gap: 14px;
+      margin-bottom: 72px;
+    }
+
+    .interface-card {
+      display: grid;
+      min-width: 0;
+      min-height: 220px;
+      grid-template-columns: minmax(0, 1fr) minmax(130px, 0.9fr);
+      align-items: center;
+      gap: 18px;
+      padding: clamp(22px, 3vw, 34px);
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background:
+        radial-gradient(ellipse at 70% 22%, rgba(54, 226, 218, 0.13), transparent 50%),
+        var(--panel-deep);
+    }
+
+    .interface-card-copy {
+      min-width: 0;
+    }
+
+    .interface-card .eyebrow {
+      margin-bottom: 10px;
+      color: var(--teal);
+      font-size: 0.65rem;
+    }
+
+    .interface-card h2 {
+      max-width: 260px;
+      margin-bottom: 8px;
+      font-size: clamp(1.45rem, 2.6vw, 2rem);
+      letter-spacing: -0.03em;
+    }
+
+    .interface-card p:not(.eyebrow) {
+      margin-bottom: 0;
+      color: var(--muted);
+      font-size: 0.88rem;
     }
 
     .features {
@@ -478,13 +565,12 @@
 
     .bottom-grid {
       display: grid;
-      grid-template-columns: 1fr 0.85fr;
+      grid-template-columns: 1fr;
       gap: 14px;
       padding-bottom: 68px;
     }
 
-    .download-card,
-    .demo-card {
+    .download-card {
       min-height: 220px;
       padding: clamp(22px, 4vw, 34px);
       border: 1px solid var(--line);
@@ -499,22 +585,19 @@
         var(--panel);
     }
 
-    .download-card h2,
-    .demo-card h2 {
+    .download-card h2 {
       margin-bottom: 8px;
       font-size: clamp(1.45rem, 2.6vw, 2rem);
       letter-spacing: -0.03em;
     }
 
-    .download-card p:not(.eyebrow),
-    .demo-card p:not(.eyebrow) {
+    .download-card p:not(.eyebrow) {
       margin-bottom: 0;
       color: var(--muted);
       font-size: 0.88rem;
     }
 
-    .download-card .eyebrow,
-    .demo-card .eyebrow {
+    .download-card .eyebrow {
       margin-bottom: 10px;
       font-size: 0.65rem;
     }
@@ -576,43 +659,174 @@
       overflow-wrap: anywhere;
     }
 
-    .demo-card {
+    .plugin-ui-preview {
       position: relative;
-      display: flex;
-      flex-direction: column;
-      justify-content: end;
+      display: block;
+      width: 100%;
+      aspect-ratio: 1.1;
+      padding: 12px;
       overflow: hidden;
-      background:
-        radial-gradient(ellipse at 70% 22%, rgba(54, 226, 218, 0.13), transparent 50%),
-        var(--panel-deep);
+      border: 1px solid var(--line);
+      border-radius: 8px;
+      background: var(--panel-deep);
+      cursor: zoom-in;
     }
 
-    .demo-art {
+    .plugin-ui-shot {
+      display: block;
+      width: 100%;
+      height: 100%;
+      object-fit: cover;
+      object-position: center top;
+      transition: transform 160ms ease;
+    }
+
+    .plugin-ui-preview--lower .plugin-ui-shot {
+      object-position: center bottom;
+    }
+
+    .plugin-ui-preview:hover .plugin-ui-shot {
+      transform: scale(1.03);
+    }
+
+    .plugin-ui-preview:focus-visible {
+      outline: 3px solid var(--teal);
+      outline-offset: 3px;
+    }
+
+    .plugin-ui-zoom-hint {
       position: absolute;
-      top: 24px;
-      right: 24px;
+      right: 8px;
+      bottom: 8px;
       display: grid;
-      width: 82px;
-      height: 82px;
+      width: 32px;
+      height: 32px;
+      padding: 0;
       place-items: center;
-      border: 1px solid rgba(54, 226, 218, 0.3);
+      border: 1px solid rgba(232, 236, 238, 0.18);
+      border-radius: 999px;
+      background: rgba(13, 19, 23, 0.86);
+      color: var(--text);
+      pointer-events: none;
+    }
+
+    .plugin-ui-zoom-hint svg {
+      display: block;
+      width: 16px;
+      height: 16px;
+    }
+
+    .plugin-ui-dialog {
+      max-width: calc(100vw - 24px);
+      max-height: calc(100vh - 24px);
+      margin: auto;
+      padding: 0;
+      overflow: visible;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+    }
+
+    .plugin-ui-dialog::backdrop {
+      background: rgba(7, 11, 14, 0.88);
+    }
+
+    .plugin-ui-dialog-content {
+      position: relative;
+      padding: 16px;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel-deep);
+    }
+
+    .plugin-ui-full {
+      display: block;
+      width: auto;
+      height: auto;
+      max-width: min(calc(100vw - 58px), 567px);
+      max-height: min(calc(100vh - 58px), 713px);
+      border-radius: 10px;
+      background: var(--panel);
+    }
+
+    .plugin-ui-close {
+      position: absolute;
+      top: 10px;
+      right: 10px;
+      display: grid;
+      width: 36px;
+      height: 36px;
+      padding: 0;
+      place-items: center;
+      border: 1px solid rgba(232, 236, 238, 0.24);
       border-radius: 50%;
+      background: rgba(13, 19, 23, 0.9);
+      color: var(--text);
+      cursor: pointer;
+    }
+
+    .plugin-ui-close svg {
+      display: block;
+      width: 16px;
+      height: 16px;
+    }
+
+    .plugin-ui-close:focus-visible {
+      outline: 3px solid var(--teal);
+      outline-offset: 3px;
+    }
+
+    .algorithm-dialog {
+      max-width: calc(100vw - 32px);
+      max-height: calc(100vh - 32px);
+      margin: auto;
+      padding: 0;
+      overflow: visible;
+      border: 0;
+      background: transparent;
+      color: var(--text);
+    }
+
+    .algorithm-dialog::backdrop {
+      background: rgba(7, 11, 14, 0.88);
+    }
+
+    .algorithm-dialog-content {
+      position: relative;
+      width: min(620px, calc(100vw - 32px));
+      max-height: calc(100vh - 32px);
+      padding: 34px 38px;
+      overflow-y: auto;
+      border: 1px solid var(--line);
+      border-radius: 14px;
+      background: var(--panel-deep);
+      overscroll-behavior: contain;
+    }
+
+    .algorithm-dialog h2 {
+      margin: 0 42px 18px 0;
+      font-size: clamp(1.55rem, 4vw, 2rem);
+      letter-spacing: -0.035em;
+    }
+
+    .algorithm-dialog h3 {
+      margin: 20px 0 6px;
       color: var(--teal);
-      box-shadow: 0 0 38px rgba(54, 226, 218, 0.12), inset 0 0 24px rgba(54, 226, 218, 0.08);
+      font-size: 0.96rem;
     }
 
-    .demo-art svg {
-      width: 25px;
-      height: 25px;
-      margin-left: 3px;
+    .algorithm-dialog p,
+    .algorithm-dialog li {
+      color: var(--muted);
     }
 
-    .demo-card .eyebrow {
-      color: var(--teal);
+    .algorithm-dialog p:last-child {
+      margin-bottom: 0;
     }
 
-    .demo-card h2 {
-      max-width: 300px;
+    .algorithm-dialog ul {
+      margin: 0;
+      padding-left: 1.2em;
     }
 
     footer {
@@ -645,8 +859,9 @@
         grid-template-columns: 1fr;
       }
 
-      .demo-card {
-        min-height: 190px;
+      .interface-showcase {
+        grid-template-columns: 1fr;
+        margin-bottom: 64px;
       }
     }
 
@@ -713,6 +928,15 @@
         grid-template-columns: 1fr;
       }
 
+      .interface-card {
+        grid-template-columns: 1fr;
+      }
+
+      .plugin-ui-preview {
+        width: min(100%, 260px);
+        justify-self: center;
+      }
+
       footer {
         flex-direction: column;
       }
@@ -741,7 +965,7 @@
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-copy">
           <h1 id="hero-title">Una tastiera.<br />Due mani.<br /><span>Due canali MIDI.</span></h1>
-          <p>IntelliSplit distribuisce dinamicamente le note tra mano sinistra e destra, instradandole su due canali MIDI distinti della stessa uscita. Due parametri dedicati permettono di calibrare la risposta dello split e affinare la precisione dell'assegnazione in base alla propria esecuzione.</p>
+          <p>IntelliSplit separa le mani su due canali MIDI usando tre algoritmi: <button class="algorithm-link" type="button" aria-haspopup="dialog" aria-controls="algorithm-dialog-dynamic">Dynamic</button>, <button class="algorithm-link" type="button" aria-haspopup="dialog" aria-controls="algorithm-dialog-smooth">Smooth Dynamic</button> e <button class="algorithm-link" type="button" aria-haspopup="dialog" aria-controls="algorithm-dialog-neural">Neural</button>. Neural apprende la sequenza del brano e, se non trova una corrispondenza affidabile entro la latenza impostata, passa automaticamente al fallback Smooth Dynamic.</p>
           <div class="actions">
             <a class="button" href="#download">
               Scarica IntelliSplit
@@ -754,7 +978,7 @@
           <p class="format-note">VST3 Windows · VST3 macOS · AU macOS</p>
         </div>
 
-        <div class="plugin-panel" role="img" aria-label="Schema dei due canali MIDI per la mano sinistra e destra e del punto di split dinamico">
+        <div class="plugin-panel" role="img" aria-label="Schema Neural dei due canali MIDI per la mano sinistra e destra, con cursore azzurro sul punto di split">
           <div class="panel-heading">
             <span class="panel-title">INTELLISPLIT</span>
           </div>
@@ -774,19 +998,69 @@
               </div>
             </div>
           </div>
-          <div class="keybed" aria-hidden="true">
-            <div class="black-keys">
-              <span></span><span></span><span></span><span></span><span></span>
-              <span></span><span></span><span></span><span></span><span></span>
+          <div class="keybed-wrap">
+            <div class="keybed" aria-hidden="true">
+              <div class="black-keys">
+                <span></span><span></span><span></span><span></span><span></span>
+                <span></span><span></span><span></span><span></span><span></span>
+              </div>
+              <span class="split-marker"></span>
             </div>
-            <span class="split-marker"></span>
+            <span class="split-pointer" aria-hidden="true"></span>
           </div>
           <div class="panel-footer">
             <span>LEFT HAND</span>
-            <span>DYNAMIC SPLIT</span>
+            <span>NEURAL SPLIT</span>
             <span>RIGHT HAND</span>
           </div>
         </div>
+      </section>
+
+      <section class="interface-showcase" aria-label="Interfaccia e grafico IntelliSplit">
+        <article class="interface-card" aria-labelledby="interface-title">
+          <div class="interface-card-copy">
+            <p class="eyebrow">Interfaccia del plugin</p>
+            <h2 id="interface-title">Il controllo, a colpo d'occhio.</h2>
+            <p>Configura lo split, regola i parametri di rilevamento e scegli la strategia di assegnazione delle mani.</p>
+          </div>
+          <button
+            class="plugin-ui-preview"
+            type="button"
+            aria-haspopup="dialog"
+            aria-controls="plugin-ui-dialog"
+            aria-label="Ingrandisci l'immagine dell'interfaccia IntelliSplit"
+          >
+            <img class="plugin-ui-shot" src="images/intellisplit-plugin-ui.png" alt="" loading="lazy" />
+            <span class="plugin-ui-zoom-hint" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="2" />
+                <path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+            </span>
+          </button>
+        </article>
+        <article class="interface-card" aria-labelledby="activity-title">
+          <div class="interface-card-copy">
+            <p class="eyebrow">Grafico in tempo reale</p>
+            <h2 id="activity-title">Esiti del rilevamento, sempre visibili.</h2>
+            <p>Il grafico in tempo reale mostra le note rilevate e l'assegnazione a entrambe le mani, alla sinistra o alla destra.</p>
+          </div>
+          <button
+            class="plugin-ui-preview plugin-ui-preview--lower"
+            type="button"
+            aria-haspopup="dialog"
+            aria-controls="plugin-ui-dialog"
+            aria-label="Ingrandisci il grafico di attività IntelliSplit"
+          >
+            <img class="plugin-ui-shot" src="images/intellisplit-plugin-ui.png" alt="" loading="lazy" />
+            <span class="plugin-ui-zoom-hint" aria-hidden="true">
+              <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+                <circle cx="10.8" cy="10.8" r="6.8" stroke="currentColor" stroke-width="2" />
+                <path d="m16 16 4 4" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+              </svg>
+            </span>
+          </button>
+        </article>
       </section>
 
       <section class="features" id="features" aria-labelledby="features-title">
@@ -795,28 +1069,28 @@
             <p class="eyebrow">Pensato per suonare</p>
             <h2 id="features-title">Il controllo resta nelle tue mani.</h2>
           </div>
-          <p>Un flusso di lavoro immediato, con i controlli essenziali per adattare IntelliSplit al tuo setup.</p>
+          <p>Allena il riconoscimento sul tuo brano e scegli come gestire il confine tra le due mani.</p>
         </div>
         <div class="feature-grid">
           <article class="feature-card">
             <span class="feature-icon" aria-hidden="true">↔</span>
-            <h3>Split dinamico</h3>
-            <p>Il punto di divisione segue l’attività delle note e si adatta mentre suoni.</p>
+            <h3>Apprendimento per brano</h3>
+            <p>Acquisisci RIGHT con la sola mano destra, LEFT con la sola mano sinistra e FULL eseguendo il brano per intero con entrambe le mani; poi allena il modello, che segue la sequenza appresa e può riallinearsi dopo note ambigue.</p>
           </article>
           <article class="feature-card">
             <span class="feature-icon" aria-hidden="true">Ⅱ</span>
-            <h3>Due canali MIDI</h3>
-            <p>Le mani sinistra e destra usano canali distinti sulla stessa uscita MIDI del plug-in.</p>
+            <h3>Tre strategie, due canali</h3>
+            <p>Scegli Dynamic, Smooth Dynamic o Neural. Le mani sinistra e destra restano instradate su canali MIDI distinti.</p>
           </article>
           <article class="feature-card">
             <span class="feature-icon" aria-hidden="true">⌁</span>
-            <h3>Precisione configurabile</h3>
-            <p>Regola decadimento e ampiezza di ricerca per calibrare la risposta dello split e affinare l'assegnazione delle note.</p>
+            <h3>Latenza e fallback</h3>
+            <p>Regola l’attesa Neural da 0 a 100 ms. Le classificazioni affidabili aggiornano subito il cursore; se manca una decisione in tempo, subentra Smooth Dynamic.</p>
           </article>
         </div>
       </section>
 
-      <section class="bottom-grid" aria-label="Download e video">
+      <section class="bottom-grid" aria-label="Download">
         <div class="download-card" id="download">
           <div>
             <p class="eyebrow">Pronto per il tuo setup</p>
@@ -847,17 +1121,88 @@
             </a>
           </div>
         </div>
-        <div class="demo-card">
-          <span class="demo-art" aria-hidden="true">
-            <svg viewBox="0 0 24 24" fill="currentColor">
-              <path d="M8 5.8c0-.75.82-1.2 1.45-.8l9.1 5.7a1.52 1.52 0 0 1 0 2.58l-9.1 5.7A.95.95 0 0 1 8 18.18V5.8Z" />
-            </svg>
-          </span>
-          <p class="eyebrow">Video dimostrativo</p>
-          <h2>La demo è in arrivo.</h2>
-          <p>Il player verrà aggiunto qui appena sarà disponibile il video.</p>
-        </div>
       </section>
+
+      <dialog class="algorithm-dialog" id="algorithm-dialog-dynamic" aria-labelledby="algorithm-title-dynamic">
+        <div class="algorithm-dialog-content">
+          <button class="plugin-ui-close algorithm-dialog-close" type="button" aria-label="Chiudi descrizione Dynamic">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </button>
+          <p class="eyebrow">Algoritmo di split</p>
+          <h2 id="algorithm-title-dynamic">Dynamic</h2>
+          <p>Dynamic decide a quale mano assegnare ogni nota in base all'attività recente della tastiera. Mantiene un valore di attività per ciascuna delle 128 note MIDI: una nota suonata raggiunge il livello massimo e, dopo il rilascio, decade secondo il parametro Decay Time.</p>
+          <h3>Come si aggiorna il confine</h3>
+          <ul>
+            <li>Calcola due posizioni candidate: una scandendo le attività dal registro grave verso l'acuto, l'altra in direzione opposta.</li>
+            <li>Combina i candidati con la nota appena arrivata, il confine corrente, il parametro Range e i limiti Min/Max.</li>
+            <li>Rispetta le note già assegnate e tenute, così il confine non attraversa la mano opposta durante una frase.</li>
+            <li>Se le due mani si sovrappongono entro il Range configurato, può assegnare una nota a entrambe.</li>
+          </ul>
+          <p>Il risultato è un confine dinamico che segue la distribuzione delle note senza richiedere un punto di split fisso.</p>
+        </div>
+      </dialog>
+
+      <dialog class="algorithm-dialog" id="algorithm-dialog-smooth" aria-labelledby="algorithm-title-smooth">
+        <div class="algorithm-dialog-content">
+          <button class="plugin-ui-close algorithm-dialog-close" type="button" aria-label="Chiudi descrizione Smooth Dynamic">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </button>
+          <p class="eyebrow">Algoritmo di split</p>
+          <h2 id="algorithm-title-smooth">Smooth Dynamic</h2>
+          <p>Smooth Dynamic riutilizza l'euristica di Dynamic: osserva l'attività delle note, calcola i candidati sinistro e destro e applica gli stessi vincoli di assegnazione e di Range.</p>
+          <h3>Movimento graduale</h3>
+          <ul>
+            <li>Ogni nuova posizione calcolata diventa un obiettivo, invece di spostare subito il confine.</li>
+            <li>A ogni aggiornamento DSP, circa 60 volte al secondo, il confine percorre al massimo 0,5 semitoni verso l'obiettivo, riducendo i salti durante il normale uso.</li>
+            <li>Decay Time regola il decadimento dell'attività delle note, non la velocità di movimento del confine.</li>
+            <li>Il reset esplicito a Init.Split resta immediato.</li>
+          </ul>
+          <p>Neural usa Smooth Dynamic come fallback quando una classificazione non è disponibile o non è abbastanza affidabile entro la latenza impostata.</p>
+        </div>
+      </dialog>
+
+      <dialog class="algorithm-dialog" id="algorithm-dialog-neural" aria-labelledby="algorithm-title-neural">
+        <div class="algorithm-dialog-content">
+          <button class="plugin-ui-close algorithm-dialog-close" type="button" aria-label="Chiudi descrizione Neural">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </button>
+          <p class="eyebrow">Algoritmo di split</p>
+          <h2 id="algorithm-title-neural">Neural</h2>
+          <p>Neural apprende il profilo di un brano da tre acquisizioni: RIGHT, suonata con la sola mano destra; LEFT, con la sola mano sinistra; e FULL, un'esecuzione completa del brano con entrambe le mani. Durante l'esecuzione allinea le note suonate alla sequenza FULL e usa le acquisizioni delle singole mani per stabilire se ogni nota appartiene alla sinistra o alla destra.</p>
+          <h3>Apprendimento e riconoscimento</h3>
+          <ul>
+            <li>Il modello è specifico per il brano acquisito; per un brano diverso è necessario registrare una nuova sequenza FULL.</li>
+            <li>Il matcher confronta finestre di note, dando priorità alle altezze e adattando il confronto ritmico a rallentamenti o accelerazioni graduali. Durata e velocità aiutano a risolvere i casi ambigui.</li>
+            <li>Segue prima una finestra locale; dopo tre note consecutive senza un allineamento affidabile, cerca un riallineamento globale usando una finestra di otto note, privilegiando la zona attesa senza escludere una corrispondenza migliore altrove.</li>
+            <li>Le Note On e Note Off attendono il tempo impostato da 0 a 100 ms per consentire il completamento dell'inferenza.</li>
+            <li>Una classificazione affidabile aggiorna anche lo storico del fallback: il confine Smooth Dynamic viene portato al punto medio tra la nota sinistra più alta e la destra più bassa, entro i limiti Min/Max.</li>
+          </ul>
+          <p>Se il matcher non produce una classificazione affidabile entro la latenza, la nota viene gestita da Smooth Dynamic; il suo confine può così ripartire dallo split appreso dalle decisioni Neural affidabili precedenti.</p>
+        </div>
+      </dialog>
+
+      <dialog class="plugin-ui-dialog" id="plugin-ui-dialog" aria-label="Interfaccia IntelliSplit ingrandita">
+        <div class="plugin-ui-dialog-content">
+          <button class="plugin-ui-close" type="button" aria-label="Chiudi immagine">
+            <svg viewBox="0 0 24 24" fill="none" aria-hidden="true">
+              <path d="m6 6 12 12M18 6 6 18" stroke="currentColor" stroke-width="2" stroke-linecap="round" />
+            </svg>
+          </button>
+          <img
+            class="plugin-ui-full"
+            src="images/intellisplit-plugin-ui.png"
+            alt="Interfaccia IntelliSplit con controlli dello split e grafico di attivita"
+            width="567"
+            height="713"
+          />
+        </div>
+      </dialog>
     </main>
 
     <footer>
@@ -865,5 +1210,28 @@
       <span>VST3 · AU · 64 bit</span>
     </footer>
   </div>
+  <script>
+    const pluginImageDialog = document.querySelector("#plugin-ui-dialog");
+
+    document.querySelectorAll(".plugin-ui-preview").forEach((preview) => {
+      preview.addEventListener("click", () => pluginImageDialog.showModal());
+    });
+    pluginImageDialog.querySelector(".plugin-ui-close").addEventListener("click", () => pluginImageDialog.close());
+    pluginImageDialog.addEventListener("click", (event) => {
+      if (event.target === pluginImageDialog) pluginImageDialog.close();
+    });
+
+    document.querySelectorAll(".algorithm-link").forEach((trigger) => {
+      const dialog = document.getElementById(trigger.getAttribute("aria-controls"));
+      trigger.addEventListener("click", () => dialog.showModal());
+    });
+
+    document.querySelectorAll(".algorithm-dialog").forEach((dialog) => {
+      dialog.querySelector(".algorithm-dialog-close").addEventListener("click", () => dialog.close());
+      dialog.addEventListener("click", (event) => {
+        if (event.target === dialog) dialog.close();
+      });
+    });
+  </script>
 </body>
 </html>
