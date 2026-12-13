@@ -13,12 +13,12 @@ jobs:
 
     steps:
       - name: Checkout IntelliSplit
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           path: IntelliSplit
 
       - name: Checkout iPlug2
-        uses: actions/checkout@v4
+        uses: actions/checkout@v5
         with:
           repository: iPlug2/iPlug2
           ref: bae0ef8dae862d181e19abfbe38fcab24e36db8e
@@ -26,9 +26,12 @@ jobs:
           submodules: recursive
 
       - name: Set up Python
-        uses: actions/setup-python@v5
+        uses: actions/setup-python@v6
         with:
           python-version: "3.12"
+
+      - name: Apply iPlug2 macOS warning fixes
+        run: python IntelliSplit/scripts/patch_iplug2_macos_warnings.py iPlug2
 
       - name: Prepare ONNX Runtime
         working-directory: IntelliSplit
@@ -73,10 +76,16 @@ jobs:
           fi
 
           mkdir -p "$RELEASE_DIR"
-          ditto -c -k --sequesterRsrc --keepParent "$AU_PATH" "$ARCHIVE_PATH"
+          ditto -c -k --norsrc --keepParent "$AU_PATH" "$ARCHIVE_PATH"
+
+          unexpected_entry="$(unzip -Z1 "$ARCHIVE_PATH" | awk -F/ '$1 != "IntelliSplit.component" && unexpected == "" { unexpected = $0 } END { print unexpected }')"
+          if [[ -n "$unexpected_entry" ]]; then
+            echo "AU archive contains an entry outside the plugin bundle: $unexpected_entry" >&2
+            exit 1
+          fi
 
       - name: Upload AU package
-        uses: actions/upload-artifact@v4
+        uses: actions/upload-artifact@v6
         with:
           name: IntelliSplit-macOS-AU
           path: IntelliSplit/docs/release/IntelliSplit_mac_au.zip

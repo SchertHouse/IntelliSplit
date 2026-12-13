@@ -69,6 +69,24 @@ jobs:
           New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
           Compress-Archive -Path $bundlePath -DestinationPath $archivePath -Force
 
+          Add-Type -AssemblyName System.IO.Compression.FileSystem
+          $archive = [System.IO.Compression.ZipFile]::OpenRead($archivePath)
+          try {
+            $unexpectedEntries = @(
+              $archive.Entries | Where-Object {
+                $entryPath = $_.FullName.Replace("\", "/")
+                !$entryPath.StartsWith("IntelliSplit.vst3/")
+              }
+            )
+            if ($unexpectedEntries.Count -gt 0) {
+              $entryNames = ($unexpectedEntries | ForEach-Object FullName) -join ", "
+              throw "VST3 archive contains entries outside the plugin bundle: $entryNames"
+            }
+          }
+          finally {
+            $archive.Dispose()
+          }
+
       - name: Upload VST3 package
         uses: actions/upload-artifact@v4
         with:

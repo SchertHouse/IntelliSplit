@@ -10,10 +10,10 @@
 Il progetto dichiara C++17 in modo esplicito per MSVC e nei file `.xcconfig` macOS/iOS, necessario per le API standard utilizzate (`std::optional` e `std::clamp`). Le opzioni specifiche per architettura restano confinate alla configurazione di build; il codice applicativo è condiviso fra i target.
 
 ## Revisione iPlug2
-Tutti e tre i workflow eseguono il checkout della revisione iPlug2 fissata `bae0ef8dae862d181e19abfbe38fcab24e36db8e` (2026-11-29); non serve un passaggio separato per riverificare l'hash del checkout.
+Tutti e tre i workflow eseguono il checkout della revisione iPlug2 fissata `bae0ef8dae862d181e19abfbe38fcab24e36db8e` (2026-11-29); non serve un passaggio separato per riverificare l'hash del checkout. Il workflow AU applica allo specifico checkout uno script circoscritto che corregge i warning Clang relativi a VLA, prototipi C e conversioni di dimensione.
 
 ## Pacchetti pubblicati dalle Actions
-I workflow di packaging sono avviati manualmente. Ciascuno crea il relativo ZIP in `docs/release` nel checkout temporaneo, lo carica come artifact della run e aggiorna l'asset omonimo nella GitHub Release con tag `latest`:
+I workflow di packaging sono avviati manualmente. Ciascuno crea in `docs/release` un ZIP che contiene unicamente il bundle del plug-in per quella piattaforma, verifica che non ci siano file esterni al bundle, lo carica come artifact della run e aggiorna l'asset omonimo nella GitHub Release con tag `latest`:
 
 - Windows VST3: `IntelliSplit_win_vst3.zip`
 - macOS VST3 Universal: `IntelliSplit_mac_vst3.zip`

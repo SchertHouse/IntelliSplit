@@ -83,7 +83,13 @@ jobs:
           fi
 
           mkdir -p "$release_dir"
-          ditto -c -k --sequesterRsrc --keepParent "$plugin_path" "$archive_path"
+          ditto -c -k --norsrc --keepParent "$plugin_path" "$archive_path"
+
+          unexpected_entry="$(unzip -Z1 "$archive_path" | awk -F/ '$1 != "IntelliSplit.vst3" && unexpected == "" { unexpected = $0 } END { print unexpected }')"
+          if [[ -n "$unexpected_entry" ]]; then
+            echo "VST3 archive contains an entry outside the plugin bundle: $unexpected_entry" >&2
+            exit 1
+          fi
 
       - name: Upload VST3 package
         uses: actions/upload-artifact@v4
