@@ -24,18 +24,10 @@ jobs:
           ref: bae0ef8dae862d181e19abfbe38fcab24e36db8e
           path: iPlug2
 
-      - name: Set up Python
-        uses: actions/setup-python@v5
-        with:
-          python-version: "3.12"
-
       - name: Set up MSVC
         uses: ilammy/msvc-dev-cmd@v1
         with:
           arch: x64
-
-      - name: Prepare ONNX Runtime
-        run: python IntelliSplit/scripts/prepare_onnxruntime.py --platform windows --output IntelliSplit/build-win/deps/onnxruntime
 
       - name: Download iPlug2 SDKs
         shell: bash

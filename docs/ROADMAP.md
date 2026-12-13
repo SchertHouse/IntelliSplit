@@ -7,11 +7,11 @@
 - Verificato: build Windows VST3 Debug x64 e test standalone per le strategie di divisione.
 - Implementato: le Note On con velocity zero vengono trattate come Note Off.
 - Implementato: infrastruttura iniziale di acquisizione supervisionata con coda SPSC, etichette RIGHT/LEFT, timestamp in campioni e cattura di Note On/Off e CC64; test standalone e build Windows VST3 Debug x64 superati.
-- Implementato: contratto feature v2 C++/Python con storia sequenziale trasponibile, test di durata/sustain/duplicati e strumenti Python per generare dati sintetici e addestrare/esportare un classificatore ONNX con hold-out temporale e augmentation per trasposizione. Non è stato addestrato alcun modello su dati reali.
-- Implementato: adattatore e worker d'inferenza ONNX CPU, caricamento modello validato, metadati di soglia, coda di scheduling Neural a latenza configurabile e fallback alla strategia tradizionale.
+- Implementato: contratto feature v2 C++/Python con storia sequenziale trasponibile e test di durata/sustain/duplicati; sono disponibili strumenti Python per generare dati sintetici di formato, non rappresentativi di pianisti.
+- Implementato: worker Neural nativo, matching del modello sequenziale fuori dal callback audio, coda di scheduling a latenza configurabile e fallback alla strategia tradizionale.
 - Implementato: worker dataset fuori dal callback audio, acquisizione UI RIGHT/LEFT, pausa/ripresa, stop, routing diretto alla mano selezionata ed export CSV delle feature.
-- Implementato: selettore runtime Neural, manopola latenza visibile solo in Neural e preset v2 con modello ONNX incorporato; il formato preset v1 resta importabile, ma i modelli con feature v1 devono essere riaddestrati.
-- In corso: validazione del dataset/modello su dati pianistici reali e test della modalità Neural in host.
+- Implementato: selettore runtime Neural, manopola latenza visibile solo in Neural e preset v2 con modello sequenziale nativo incorporato; il formato preset v1 resta importabile.
+- In corso: validazione del matcher su brani reali e test della modalità Neural in host.
 - Verificato: build Windows VST3 Debug x64 e build macOS AU Release universale (`arm64 x86_64`) in GitHub Actions.
 - Documentato: architettura statica e rischi tecnici.
 - Non verificato: caricamento e routing reale negli host, routing in Cantabile 4 e build macOS VST3.
@@ -56,7 +56,7 @@ Completato nel codice UI: rimosso il worker di polling, il grafico riceve copie 
 
 ## Attività rinviate
 - Il training nativo nel plug-in è integrato; restano da raccogliere e valutare dataset reali in host.
-- Non esistono ancora metriche su pianisti non rappresentati nel training set; il modello va valutato con dati reali.
+- Il matcher va ancora valutato in host su una varietà di esecuzioni e variazioni di tempo.
 - Nessun test nell'host in questa fase.
 - La nuova sincronizzazione UI non è ancora stata verificata in host macOS; serve una build e una prova AU/VST3 su Mac.
 

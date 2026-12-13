@@ -78,13 +78,6 @@
 		A14000000000000000000006 /* MidiFeatureExtractor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A14000000000000000000001 /* MidiFeatureExtractor.cpp */; };
 		A14000000000000000000007 /* MidiFeatureExtractor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A14000000000000000000001 /* MidiFeatureExtractor.cpp */; };
 		A14000000000000000000008 /* MidiFeatureExtractor.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A14000000000000000000001 /* MidiFeatureExtractor.cpp */; };
-		A15000000000000000000002 /* OnnxHandClassifier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000001 /* OnnxHandClassifier.cpp */; };
-		A15000000000000000000003 /* OnnxHandClassifier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000001 /* OnnxHandClassifier.cpp */; };
-		A15000000000000000000004 /* OnnxHandClassifier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000001 /* OnnxHandClassifier.cpp */; };
-		A15000000000000000000005 /* OnnxHandClassifier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000001 /* OnnxHandClassifier.cpp */; };
-		A15000000000000000000006 /* OnnxHandClassifier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000001 /* OnnxHandClassifier.cpp */; };
-		A15000000000000000000007 /* OnnxHandClassifier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000001 /* OnnxHandClassifier.cpp */; };
-		A15000000000000000000008 /* OnnxHandClassifier.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A15000000000000000000001 /* OnnxHandClassifier.cpp */; };
 		A16000000000000000000002 /* MidiTrainingDatasetWorker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A16000000000000000000001 /* MidiTrainingDatasetWorker.cpp */; };
 		A16000000000000000000003 /* MidiTrainingDatasetWorker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A16000000000000000000001 /* MidiTrainingDatasetWorker.cpp */; };
 		A16000000000000000000004 /* MidiTrainingDatasetWorker.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A16000000000000000000001 /* MidiTrainingDatasetWorker.cpp */; };
@@ -431,8 +424,6 @@
 		A13000000000000000000009 /* MidiTrainingCapture.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ../MidiTrainingCapture.h; sourceTree = "<group>"; };
 		A14000000000000000000001 /* MidiFeatureExtractor.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../MidiFeatureExtractor.cpp; sourceTree = "<group>"; };
 		A14000000000000000000009 /* MidiFeatureExtractor.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ../MidiFeatureExtractor.h; sourceTree = "<group>"; };
-		A15000000000000000000001 /* OnnxHandClassifier.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../OnnxHandClassifier.cpp; sourceTree = "<group>"; };
-		A15000000000000000000009 /* OnnxHandClassifier.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ../OnnxHandClassifier.h; sourceTree = "<group>"; };
 		A16000000000000000000001 /* MidiTrainingDatasetWorker.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../MidiTrainingDatasetWorker.cpp; sourceTree = "<group>"; };
 		A16000000000000000000009 /* MidiTrainingDatasetWorker.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ../MidiTrainingDatasetWorker.h; sourceTree = "<group>"; };
 		A17000000000000000000001 /* NeuralInferenceWorker.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../NeuralInferenceWorker.cpp; sourceTree = "<group>"; };
@@ -815,8 +806,6 @@
 				A13000000000000000000001 /* MidiTrainingCapture.cpp */,
 				A14000000000000000000009 /* MidiFeatureExtractor.h */,
 				A14000000000000000000001 /* MidiFeatureExtractor.cpp */,
-				A15000000000000000000009 /* OnnxHandClassifier.h */,
-				A15000000000000000000001 /* OnnxHandClassifier.cpp */,
 				A16000000000000000000009 /* MidiTrainingDatasetWorker.h */,
 				A16000000000000000000001 /* MidiTrainingDatasetWorker.cpp */,
 				A17000000000000000000009 /* NeuralInferenceWorker.h */,
@@ -2055,7 +2044,6 @@
 				A12000000000000000000002 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000002 /* MidiTrainingCapture.cpp in Sources */,
 				A14000000000000000000002 /* MidiFeatureExtractor.cpp in Sources */,
-				A15000000000000000000002 /* OnnxHandClassifier.cpp in Sources */,
 				A16000000000000000000002 /* MidiTrainingDatasetWorker.cpp in Sources */,
 				A17000000000000000000002 /* NeuralInferenceWorker.cpp in Sources */,
 				4F78D9BB13B63BA50032E0F3 /* IPlugAPIBase.cpp in Sources */,
@@ -2103,7 +2091,6 @@
 				A12000000000000000000003 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000003 /* MidiTrainingCapture.cpp in Sources */,
 				A14000000000000000000003 /* MidiFeatureExtractor.cpp in Sources */,
-				A15000000000000000000003 /* OnnxHandClassifier.cpp in Sources */,
 				A16000000000000000000003 /* MidiTrainingDatasetWorker.cpp in Sources */,
 				A17000000000000000000003 /* NeuralInferenceWorker.cpp in Sources */,
 			);
@@ -2144,7 +2131,6 @@
 				A12000000000000000000004 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000004 /* MidiTrainingCapture.cpp in Sources */,
 				A14000000000000000000004 /* MidiFeatureExtractor.cpp in Sources */,
-				A15000000000000000000004 /* OnnxHandClassifier.cpp in Sources */,
 				A16000000000000000000004 /* MidiTrainingDatasetWorker.cpp in Sources */,
 				A17000000000000000000004 /* NeuralInferenceWorker.cpp in Sources */,
 				4F3EE1DF231438D000004786 /* IPopupMenuControl.cpp in Sources */,
@@ -2168,7 +2154,6 @@
 				A12000000000000000000005 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000005 /* MidiTrainingCapture.cpp in Sources */,
 				A14000000000000000000005 /* MidiFeatureExtractor.cpp in Sources */,
-				A15000000000000000000005 /* OnnxHandClassifier.cpp in Sources */,
 				A16000000000000000000005 /* MidiTrainingDatasetWorker.cpp in Sources */,
 				A17000000000000000000005 /* NeuralInferenceWorker.cpp in Sources */,
 				4F78BE1622E7406D00AD537E /* IGraphicsMac_view.mm in Sources */,
@@ -2204,7 +2189,6 @@
 				A12000000000000000000006 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000006 /* MidiTrainingCapture.cpp in Sources */,
 				A14000000000000000000006 /* MidiFeatureExtractor.cpp in Sources */,
-				A15000000000000000000006 /* OnnxHandClassifier.cpp in Sources */,
 				A16000000000000000000006 /* MidiTrainingDatasetWorker.cpp in Sources */,
 				A17000000000000000000006 /* NeuralInferenceWorker.cpp in Sources */,
 				4F81591F205D50EB00393585 /* pluginfactory.cpp in Sources */,
@@ -2278,7 +2262,6 @@
 				A12000000000000000000007 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000007 /* MidiTrainingCapture.cpp in Sources */,
 				A14000000000000000000007 /* MidiFeatureExtractor.cpp in Sources */,
-				A15000000000000000000007 /* OnnxHandClassifier.cpp in Sources */,
 				A16000000000000000000007 /* MidiTrainingDatasetWorker.cpp in Sources */,
 				A17000000000000000000007 /* NeuralInferenceWorker.cpp in Sources */,
 				4FCE29DB21D6ED70004BCBA1 /* ITextEntryControl.cpp in Sources */,
@@ -2325,7 +2308,6 @@
 				A12000000000000000000008 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000008 /* MidiTrainingCapture.cpp in Sources */,
 				A14000000000000000000008 /* MidiFeatureExtractor.cpp in Sources */,
-				A15000000000000000000008 /* OnnxHandClassifier.cpp in Sources */,
 				A16000000000000000000008 /* MidiTrainingDatasetWorker.cpp in Sources */,
 				A17000000000000000000008 /* NeuralInferenceWorker.cpp in Sources */,
 				4F9A82F7213DE80400BE63A4 /* IPopupMenuControl.cpp in Sources */,

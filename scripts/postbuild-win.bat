@@ -59,10 +59,6 @@ if %PLATFORM% == "Win32" (
   if %FORMAT% == ".exe" (
     echo copying exe to build dir: %BUILD_DIR%\%NAME%_%PLATFORM%.exe
     copy /y %BUILT_BINARY% %BUILD_DIR%\%NAME%_%PLATFORM%.exe
-    for %%F in (%BUILT_BINARY%) do (
-      copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime.dll "%%~dpF"
-      copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime_providers_shared.dll "%%~dpF"
-    )
     if exist "%ICUDAT_PATH%" (
       echo copying dat file to build dir: %BUILD_DIR%
       copy /y %ICUDAT_PATH% %BUILD_DIR%
@@ -71,23 +67,15 @@ if %PLATFORM% == "Win32" (
 
   if %FORMAT% == ".dll" (
     copy /y %BUILT_BINARY% %BUILD_DIR%\%NAME%_%PLATFORM%.dll
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime.dll %BUILD_DIR%
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime_providers_shared.dll %BUILD_DIR%
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime.dll %BUILD_DIR%
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime_providers_shared.dll %BUILD_DIR%
     if exist "%ICUDAT_PATH%" (
       copy /y %ICUDAT_PATH% %BUILD_DIR%
     )
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime.dll %BUILD_DIR%
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime_providers_shared.dll %BUILD_DIR%
   )
   
   if %FORMAT% == ".dll" (
     if %COPY_VST2% == "1" (
       echo copying 32bit binary to 32bit VST2 Plugins folder ... 
       copy /y %BUILT_BINARY% %VST2_32_PATH%
-      copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime.dll %VST2_32_PATH%
-      copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime_providers_shared.dll %VST2_32_PATH%
       if exist "%ICUDAT_PATH%" (
         copy /y %ICUDAT_PATH% %VST2_32_PATH%
       )
@@ -100,8 +88,6 @@ if %PLATFORM% == "Win32" (
     echo copying 32bit binary to VST3 BUNDLE ..
     call %CREATE_BUNDLE_SCRIPT% %BUILD_DIR%\%NAME%.vst3 %VST_ICON% %FORMAT%
     copy /y %BUILT_BINARY% %BUILD_DIR%\%NAME%.vst3\Contents\x86-win
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime.dll %BUILD_DIR%\%NAME%.vst3\Contents\x86-win
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime_providers_shared.dll %BUILD_DIR%\%NAME%.vst3\Contents\x86-win
     if exist "%ICUDAT_PATH%" (
       copy /y %ICUDAT_PATH% %BUILD_DIR%\%NAME%.vst3\Contents\x86-win
     )
@@ -116,8 +102,6 @@ if %PLATFORM% == "Win32" (
     echo copying 32bit binary to AAX BUNDLE ..
     call %CREATE_BUNDLE_SCRIPT% %BUILD_DIR%\%NAME%.aaxplugin %AAX_ICON% %FORMAT%
     copy /y %BUILT_BINARY% %BUILD_DIR%\%NAME%.aaxplugin\Contents\Win32
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime.dll %BUILD_DIR%\%NAME%.aaxplugin\Contents\Win32
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\Win32\onnxruntime_providers_shared.dll %BUILD_DIR%\%NAME%.aaxplugin\Contents\Win32
     if exist "%ICUDAT_PATH%" (
       copy /y %ICUDAT_PATH% %BUILD_DIR%\%NAME%.aaxplugin\Contents\Win32
     )
@@ -145,10 +129,6 @@ if %PLATFORM% == "x64" (
   if %FORMAT% == ".exe" (
     echo copying exe to build dir: %BUILD_DIR%\%NAME%_%PLATFORM%.exe
     copy /y %BUILT_BINARY% %BUILD_DIR%\%NAME%_%PLATFORM%.exe
-    for %%F in (%BUILT_BINARY%) do (
-      copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime.dll "%%~dpF"
-      copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime_providers_shared.dll "%%~dpF"
-    )
     if exist "%ICUDAT_PATH%" (
       echo copying dat file to build dir: %BUILD_DIR%
       copy /y %ICUDAT_PATH% %BUILD_DIR%
@@ -166,8 +146,6 @@ if %PLATFORM% == "x64" (
     if %COPY_VST2% == "1" (
       echo copying 64bit binary to 64bit VST2 Plugins folder ... 
       copy /y %BUILT_BINARY% %VST2_64_PATH%
-      copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime.dll %VST2_64_PATH%
-      copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime_providers_shared.dll %VST2_64_PATH%
       if exist "%ICUDAT_PATH%" (
         copy /y %ICUDAT_PATH% %VST2_64_PATH%
       )
@@ -180,8 +158,6 @@ if %PLATFORM% == "x64" (
     echo copying 64bit binary to VST3 BUNDLE ...
     call %CREATE_BUNDLE_SCRIPT% %BUILD_DIR%\%NAME%.vst3 %VST_ICON% %FORMAT%
     copy /y %BUILT_BINARY% %BUILD_DIR%\%NAME%.vst3\Contents\x86_64-win
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime.dll %BUILD_DIR%\%NAME%.vst3\Contents\x86_64-win
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime_providers_shared.dll %BUILD_DIR%\%NAME%.vst3\Contents\x86_64-win
     if exist "%ICUDAT_PATH%" (
       copy /y %ICUDAT_PATH% %BUILD_DIR%\%NAME%.vst3\Contents\x86_64-win
     )
@@ -196,8 +172,6 @@ if %PLATFORM% == "x64" (
     echo copying 64bit binary to AAX BUNDLE ...
     call %CREATE_BUNDLE_SCRIPT% %BUILD_DIR%\%NAME%.aaxplugin %AAX_ICON% %FORMAT%
     copy /y %BUILT_BINARY% %BUILD_DIR%\%NAME%.aaxplugin\Contents\x64
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime.dll %BUILD_DIR%\%NAME%.aaxplugin\Contents\x64
-    copy /y %BUILD_DIR%\deps\onnxruntime\bin\x64\onnxruntime_providers_shared.dll %BUILD_DIR%\%NAME%.aaxplugin\Contents\x64
     if exist "%ICUDAT_PATH%" (
       copy /y %ICUDAT_PATH% %BUILD_DIR%\%NAME%.aaxplugin\Contents\x64
     )
