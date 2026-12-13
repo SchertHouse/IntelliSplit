@@ -620,7 +620,6 @@ void NeuralInferenceWorker::ProcessWorkItem(const WorkItem& item)
     auto& assignments = mAssignedHands[item.event.channel][item.event.data1];
     if (!assignments.empty())
     {
-      const TrainingHand hand = assignments.back();
       assignments.pop_back();
     }
     return;
