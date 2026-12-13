@@ -1005,6 +1005,21 @@
     }
 
     @media (max-width: 600px) {
+      .algorithm-dialog {
+        max-height: calc(100dvh - 24px);
+      }
+
+      .algorithm-dialog-content {
+        max-height: calc(100dvh - 24px);
+      }
+
+      .algorithm-dialog-close {
+        position: fixed;
+        z-index: 1;
+        top: max(12px, env(safe-area-inset-top, 0px));
+        right: max(12px, env(safe-area-inset-right, 0px));
+      }
+
       .page-shell {
         width: min(100% - 32px, 480px);
       }
