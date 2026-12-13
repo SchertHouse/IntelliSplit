@@ -69,6 +69,12 @@ int main()
 
   SmoothedDynamicSplitAlgorithm smoothedAlgorithm;
   smoothedAlgorithm.Reset(63.0f);
+  smoothedAlgorithm.SetSplitPointImmediately(70.0f);
+  assert(std::fabs(smoothedAlgorithm.SplitPoint() - 70.0f) < 0.001f);
+  smoothedAlgorithm.Evolve(1.0f, parameters);
+  assert(std::fabs(smoothedAlgorithm.SplitPoint() - 70.0f) < 0.001f);
+
+  smoothedAlgorithm.Reset(63.0f);
   assert(smoothedAlgorithm.NoteOn(60, parameters, 0.0f) == HandAssignment::Left);
   assert(std::fabs(smoothedAlgorithm.SplitPoint() - 63.0f) < 0.001f);
 

@@ -50,7 +50,7 @@ public:
     const float barWidth = mRECT.W() / static_cast<float>(numBars);
     const float markerHeight = 18.f;
     const float barTop = mRECT.T + (mNeuralMode ? 12.f : 0.f);
-    const float barBottom = mRECT.B - (mNeuralMode ? 3.f : markerHeight);
+    const float barBottom = mRECT.B - markerHeight;
     const float maxHeight = std::max(0.f, barBottom - barTop);
 
     g.FillRect(background, mRECT);
@@ -129,18 +129,15 @@ public:
     g.DrawText(IText(8.f, bothHandsColor, nullptr, EAlign::Near, EVAlign::Middle),
       "BOTH", IRECT(mRECT.R - 128.f, mRECT.T, mRECT.R - 94.f, mRECT.T + 11.f));
 
-    if (mNeuralMode)
-      return;
-
     const float clampedPos = std::clamp(mMarkerPos, 0.0f, static_cast<float>(numBars - 1));
     const float markerX = mRECT.L + clampedPos * barWidth + barWidth / 2.f;
     const float markerY = mRECT.B - markerHeight / 2.f;
     const float markerRadius = 7.f;
 
-    g.DrawLine(markerOutline, markerX, mRECT.T, markerX, mRECT.B - markerHeight, nullptr, 4.f);
-    for (float y = mRECT.T; y < mRECT.B - markerHeight; y += 6.f)
+    g.DrawLine(markerOutline, markerX, barTop, markerX, barBottom, nullptr, 4.f);
+    for (float y = barTop; y < barBottom; y += 6.f)
     {
-      const float segmentEnd = std::min(y + 3.f, mRECT.B - markerHeight);
+      const float segmentEnd = std::min(y + 3.f, barBottom);
       g.DrawLine(markerColor, markerX, y, markerX, segmentEnd, nullptr, 2.f);
     }
 

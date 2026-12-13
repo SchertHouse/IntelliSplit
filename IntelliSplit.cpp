@@ -719,6 +719,8 @@ void IntelliSplit::ProcessBlock(sample**, sample**, int nFrames)
 	if (!mSplitAlgorithm->IsJustReset() && !mSplitAlgorithm->HasHeldNotes() && mResetDeadlineSample <= blockEnd) {
 		const float splitPoint = GetParam(kSplit)->Value();
 		mSplitAlgorithm->Reset(splitPoint);
+		mHighestNeuralLeftNote = -1;
+		mLowestNeuralRightNote = intellisplit::kNumKeys;
 		publishUISnapshot = true;
 	}
 
@@ -835,7 +837,10 @@ void IntelliSplit::ProcessMidiMsgImmediate(
 				: intellisplit::HandAssignment::Right)
 			: mSplitAlgorithm->NoteOn(midiNote, splitParameters, pSmooth);
 		if (hasNeuralDecision && updateFallbackState)
+		{
 			mSplitAlgorithm->NoteOn(midiNote, splitParameters, pSmooth);
+			UpdateNeuralFallbackSplit(note, neuralHand);
+		}
 		const int splitType = GetParam(kButtonGroup)->Value();
 		const bool useChannelMode = !hasNeuralDecision;
 
@@ -1392,6 +1397,29 @@ void IntelliSplit::ResetNeuralVisualization() noexcept
 	mNeuralRightHeldNotes.fill(0);
 }
 
+void IntelliSplit::UpdateNeuralFallbackSplit(int note, intellisplit::TrainingHand hand) noexcept
+{
+	if (note < 0 || note >= intellisplit::kNumKeys)
+		return;
+
+	if (hand == intellisplit::TrainingHand::Left)
+		mHighestNeuralLeftNote = std::max(mHighestNeuralLeftNote, note);
+	else
+		mLowestNeuralRightNote = std::min(mLowestNeuralRightNote, note);
+
+	if (mHighestNeuralLeftNote < 0 ||
+		mLowestNeuralRightNote >= intellisplit::kNumKeys ||
+		mHighestNeuralLeftNote >= mLowestNeuralRightNote)
+		return;
+
+	const auto splitParameters = GetSplitParameters();
+	const float midpoint = static_cast<float>(mHighestNeuralLeftNote + mLowestNeuralRightNote) * 0.5f;
+	mSplitAlgorithm->SetSplitPointImmediately(std::clamp(
+		midpoint,
+		static_cast<float>(splitParameters.minimumNote),
+		static_cast<float>(splitParameters.maximumNote)));
+}
+
 void IntelliSplit::ApplyPendingUICommands()
 {
 	// UI and host callbacks enqueue hand flags; only the DSP thread mutates routing state.
@@ -1454,7 +1482,11 @@ void IntelliSplit::ApplyPendingUICommands()
 		mNeuralScheduleCount = 0;
 	}
 	if (neuralModeChanged || trainingRoutingResetPending || presetLoadPending)
+	{
 		ResetNeuralVisualization();
+		mHighestNeuralLeftNote = -1;
+		mLowestNeuralRightNote = intellisplit::kNumKeys;
+	}
 	mSplitAlgorithm->Reset(static_cast<float>(GetParam(kSplit)->Value()));
 	PublishUISnapshot();
 }

@@ -16,6 +16,7 @@ public:
   void NoteOff(MidiNote note) override;
   void Evolve(float smoothingP, const SplitParameters& parameters) override;
   void Reset(float splitPoint) override;
+  void SetSplitPointImmediately(float splitPoint) override;
   void CancelReset() override;
   bool IsJustReset() const override;
   bool HasHeldNotes() const override;

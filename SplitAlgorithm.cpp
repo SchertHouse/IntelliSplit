@@ -38,6 +38,11 @@ void DynamicSplitAlgorithm::Reset(float splitPoint)
   mJustReset = true;
 }
 
+void DynamicSplitAlgorithm::SetSplitPointImmediately(float splitPoint)
+{
+  mSplitPoint = std::clamp(splitPoint, 0.0f, static_cast<float>(kMidiNoteCount - 1));
+}
+
 void DynamicSplitAlgorithm::CancelReset()
 {
   mJustReset = false;

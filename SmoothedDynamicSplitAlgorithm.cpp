@@ -45,6 +45,14 @@ void SmoothedDynamicSplitAlgorithm::Reset(float splitPoint)
   mJustReset = true;
 }
 
+void SmoothedDynamicSplitAlgorithm::SetSplitPointImmediately(float splitPoint)
+{
+  const float boundedSplitPoint =
+    std::clamp(splitPoint, 0.0f, static_cast<float>(kMidiNoteCount - 1));
+  mSplitPoint = boundedSplitPoint;
+  mTargetSplitPoint = boundedSplitPoint;
+}
+
 void SmoothedDynamicSplitAlgorithm::CancelReset()
 {
   mJustReset = false;

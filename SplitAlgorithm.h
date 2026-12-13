@@ -34,6 +34,7 @@ public:
   virtual void NoteOff(MidiNote note) = 0;
   virtual void Evolve(float smoothingP, const SplitParameters& parameters) = 0;
   virtual void Reset(float splitPoint) = 0;
+  virtual void SetSplitPointImmediately(float splitPoint) = 0;
   virtual void CancelReset() = 0;
   virtual bool IsJustReset() const = 0;
   virtual bool HasHeldNotes() const = 0;
@@ -51,6 +52,7 @@ public:
   void NoteOff(MidiNote note) override;
   void Evolve(float smoothingP, const SplitParameters& parameters) override;
   void Reset(float splitPoint) override;
+  void SetSplitPointImmediately(float splitPoint) override;
   void CancelReset() override;
   bool IsJustReset() const override;
   bool HasHeldNotes() const override;

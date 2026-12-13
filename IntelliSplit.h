@@ -163,6 +163,8 @@ private:
 	std::array<float, intellisplit::kNumKeys> mNeuralRightActivity{};
 	std::array<bool, intellisplit::kNumKeys> mNeuralLeftHeldNotes{};
 	std::array<bool, intellisplit::kNumKeys> mNeuralRightHeldNotes{};
+	int mHighestNeuralLeftNote = -1;
+	int mLowestNeuralRightNote = intellisplit::kNumKeys;
 	std::atomic<bool> mCancelResetRequested{false};
 	std::uint32_t mLastUISnapshotSequence = 0;
 	std::array<ScheduledNeuralEvent, kNeuralScheduleCapacity> mNeuralSchedule{};
@@ -185,6 +187,7 @@ private:
 	void RecordNeuralVisualizationNoteOn(int note, bool leftHand) noexcept;
 	void RecordNeuralVisualizationNoteOff(int note, bool leftHand) noexcept;
 	void ResetNeuralVisualization() noexcept;
+	void UpdateNeuralFallbackSplit(int note, intellisplit::TrainingHand hand) noexcept;
 	void ApplyPendingUICommands();
 	void UpdateSmoothingCoefficient() noexcept;
 	intellisplit::SplitParameters GetSplitParameters() const;
