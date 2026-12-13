@@ -111,6 +111,13 @@ link /nologo "%TEMP%\SplitAlgorithmTests.obj" "%TEMP%\SplitAlgorithm.obj" "%TEMP
 
 I test coprono entrambe le strategie, assegnazione sinistra/destra/entrambe, limite di spostamento del centro Smooth Dynamic, limiti Min/Max, ciclo di rilascio/decadimento e Smooth pari a zero. Il test manuale del routing MIDI e dell'import/export preset nell'host rimane necessario.
 
+Il routing delle note MIDI, inclusi il canale e la nota trasposti per il Note Off e il rilascio selettivo di una mano, si testa indipendentemente:
+
+```bat
+cl /nologo /EHsc /std:c++17 /I . tests\MidiRoutingLedgerTests.cpp /Fe:"%TEMP%\MidiRoutingLedgerTests.exe"
+"%TEMP%\MidiRoutingLedgerTests.exe"
+```
+
 ## Test acquisizione MIDI supervisionata
 I test standalone per la coda e lo stato delle sessioni sono in `tests\MidiTrainingCaptureTests.cpp`. Dalla radice del repository, in un Developer Command Prompt:
 

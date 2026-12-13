@@ -45,6 +45,8 @@ public:
 class DynamicSplitAlgorithm final : public ISplitAlgorithm
 {
 public:
+  DynamicSplitAlgorithm();
+
   HandAssignment NoteOn(MidiNote note, const SplitParameters& parameters, float smoothingP) override;
   void NoteOff(MidiNote note) override;
   void Evolve(float smoothingP, const SplitParameters& parameters) override;

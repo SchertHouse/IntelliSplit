@@ -7,10 +7,11 @@
 #include "NeuralInferenceWorker.h"
 #include "SplitAlgorithm.h"
 #include "SmoothedDynamicSplitAlgorithm.h"
-#include "ThreadSafeVector.h"
+#include "MidiRoutingLedger.h"
 
 #include <array>
 #include <atomic>
+#include <cstddef>
 #include <cstdint>
 #include <memory>
 #include <string>
@@ -95,6 +96,13 @@ private:
 		intellisplit::TrainingHand hand = intellisplit::TrainingHand::Right;
 	};
 
+	using RoutingAssignment = intellisplit::MidiRoutingAssignment;
+	struct NeuralRequestLookupEntry
+	{
+		std::uint32_t requestId = 0;
+		std::size_t scheduleIndex = 0;
+	};
+
 	enum class NeuralIndicatorEvent : std::uint8_t
 	{
 		None,
@@ -103,12 +111,27 @@ private:
 	};
 
 	static constexpr std::size_t kNeuralScheduleCapacity = 2048;
+	static constexpr std::size_t kNeuralRequestLookupCapacity = 8192;
+	static constexpr std::size_t kDynamicAlgorithmIndex = 0;
+	static constexpr std::size_t kSmoothDynamicAlgorithmIndex = 1;
+	static constexpr int kNeuralAlgorithmIndex = intellisplit::kNumAlgorithms;
+	static constexpr std::uint32_t kReleaseLeftHand = 1u;
+	static constexpr std::uint32_t kReleaseRightHand = 2u;
+	static constexpr std::size_t kHeldNoteMaskWords =
+		(static_cast<std::size_t>(intellisplit::kNumKeys) + 31) / 32;
 	static_assert(std::atomic<float>::is_always_lock_free, "UI activity publication must be lock-free");
-	static_assert(std::atomic<std::uint32_t>::is_always_lock_free, "UI snapshot sequencing must be lock-free");
+	static_assert(std::atomic<std::uint32_t>::is_always_lock_free,
+		"UI snapshot sequencing and held-note masks must be lock-free");
+	static_assert(std::atomic<int>::is_always_lock_free, "Output channel tracking must be lock-free");
 	static_assert(std::atomic<bool>::is_always_lock_free, "UI commands must be lock-free");
+	static_assert((kNeuralRequestLookupCapacity & (kNeuralRequestLookupCapacity - 1)) == 0,
+		"Neural request lookup capacity must be a power of two");
+	static_assert(kSmoothDynamicAlgorithmIndex + 1 == intellisplit::kNumAlgorithms,
+		"Fallback algorithm indexes must match the configured algorithms");
 
 	std::array<std::unique_ptr<intellisplit::ISplitAlgorithm>, intellisplit::kNumAlgorithms> mSplitAlgorithms;
 	intellisplit::ISplitAlgorithm* mSplitAlgorithm = nullptr;
+	std::atomic<float> mSmoothingCoefficient{1.f};
 	intellisplit::MidiTrainingCapture mTrainingCapture;
 	intellisplit::MidiTrainingDatasetWorker mTrainingDatasetWorker;
 	intellisplit::NeuralInferenceWorker mNeuralInferenceWorker;
@@ -116,7 +139,9 @@ private:
 	std::atomic<int> mPendingAlgorithmIndex{-1};
 	std::atomic<bool> mPresetLoadPending{false};
 	std::atomic<bool> mTrainingRoutingResetPending{false};
+	std::atomic<std::uint32_t> mPendingHandNoteReleases{0};
 	std::atomic<std::uint32_t> mNeuralScheduleOverflows{0};
+	std::atomic<std::uint32_t> mRoutingAssignmentOverflows{0};
 	std::atomic<NeuralIndicatorEvent> mPendingNeuralIndicator{NeuralIndicatorEvent::None};
 	IBarGraphControl<intellisplit::kNumKeys>* mBarGraphControl = nullptr;
 	iplug::igraphics::IControl* mTrainingStatusControl = nullptr;
@@ -128,6 +153,9 @@ private:
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotActivity;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotNeuralLeftActivity;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotNeuralRightActivity;
+	std::array<std::atomic<std::uint32_t>, kHeldNoteMaskWords> mUISnapshotLeftHeldNoteMasks;
+	std::array<std::atomic<std::uint32_t>, kHeldNoteMaskWords> mUISnapshotRightHeldNoteMasks;
+	std::array<std::atomic<std::uint32_t>, kHeldNoteMaskWords> mUISnapshotBothHeldNoteMasks;
 	std::atomic<float> mUISnapshotSplitPoint{static_cast<float>(intellisplit::kDefaultSplit)};
 	std::atomic<std::uint32_t> mUISnapshotSequence{0};
 	std::atomic<bool> mUISnapshotNeuralMode{false};
@@ -138,6 +166,7 @@ private:
 	std::atomic<bool> mCancelResetRequested{false};
 	std::uint32_t mLastUISnapshotSequence = 0;
 	std::array<ScheduledNeuralEvent, kNeuralScheduleCapacity> mNeuralSchedule{};
+	std::array<NeuralRequestLookupEntry, kNeuralRequestLookupCapacity> mNeuralRequestLookup{};
 	std::size_t mNeuralScheduleHead = 0;
 	std::size_t mNeuralScheduleCount = 0;
 	std::uint32_t mNextNeuralRequestId = 1;
@@ -157,6 +186,8 @@ private:
 	void RecordNeuralVisualizationNoteOff(int note, bool leftHand) noexcept;
 	void ResetNeuralVisualization() noexcept;
 	void ApplyPendingUICommands();
+	void UpdateSmoothingCoefficient() noexcept;
+	intellisplit::SplitParameters GetSplitParameters() const;
 	void ProcessMidiMsgImmediate(const iplug::IMidiMsg& msg, bool hasNeuralDecision = false,
 		intellisplit::TrainingHand neuralHand = intellisplit::TrainingHand::Right,
 		bool updateFallbackState = false);
@@ -164,10 +195,9 @@ private:
 	void DispatchDueNeuralEvents(std::int64_t blockEnd, int nFrames);
 	void SignalNeuralFallbackTimeout() noexcept;
 	void SignalNeuralIndicator(NeuralIndicatorEvent indicator) noexcept;
-	void RecordRoutingAssignment(int channel, intellisplit::MidiNote note,
-		intellisplit::HandAssignment assignment) noexcept;
-	bool PopRoutingAssignment(int channel, intellisplit::MidiNote note,
-		intellisplit::HandAssignment& assignment) noexcept;
+	void QueueHandNoteRelease(bool leftHand) noexcept;
+	void ReleaseTrackedOutputNotes() noexcept;
+	void ReleaseTrackedOutputNotesForHand(bool leftHand);
 	bool ScheduleNeuralNote(int msgType, int note, int velocity, int channel,
 		std::uint64_t sampleTime, std::uint32_t requestId);
 	void UpdateNeuralControls();
@@ -186,28 +216,11 @@ private:
 	iplug::igraphics::IVButtonControl* mMixModeButton = nullptr;
 	iplug::igraphics::IVButtonControl* mRightModeButton = nullptr;
 	std::uint8_t mChannelNoteByInputChannel[intellisplit::kNumChannels]{};
-	static constexpr std::size_t kMaxRoutingAssignmentsPerNote = 64;
-	std::array<
-		std::array<std::array<intellisplit::HandAssignment, kMaxRoutingAssignmentsPerNote>,
-			intellisplit::kNumKeys>,
-		intellisplit::kNumChannels> mRoutingAssignments{};
-	std::array<
-		std::array<std::uint32_t, intellisplit::kNumKeys>,
-		intellisplit::kNumChannels> mRoutingAssignmentCounts{};
-	std::array<
-		std::array<std::uint32_t, intellisplit::kNumKeys>,
-		intellisplit::kNumChannels> mRoutingAssignmentHeads{};
-	ThreadSafeVector<std::uint8_t> mLeftNotes;
-	ThreadSafeVector<std::uint8_t> mRightNotes;
-	ThreadSafeVector<std::uint8_t> mBothNotes;
+	intellisplit::MidiRoutingLedger mMidiRouting;
 	std::int64_t mResetDeadlineSample = 0;
 	std::int64_t mCurrentSample = 0;
 	std::int64_t mNextEvolveSample = 0;
-	int mOldLeftChannel = intellisplit::kInitialLeftChannel;
-	int mOldRightChannel = intellisplit::kInitialRightChannel;
-	std::atomic<bool> mAllNotesOffFromUI{false};
 
 	int TransposeNoteByOctaves(int note, int octaves) const;
-	void SendAllNotesOffFromUI(int channel);
 #endif
 };

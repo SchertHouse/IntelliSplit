@@ -7,6 +7,12 @@
 
 namespace intellisplit
 {
+SmoothedDynamicSplitAlgorithm::SmoothedDynamicSplitAlgorithm()
+{
+  mLeftDynamicNotes.reserve(kMidiNoteCount);
+  mRightDynamicNotes.reserve(kMidiNoteCount);
+}
+
 HandAssignment SmoothedDynamicSplitAlgorithm::NoteOn(
   MidiNote note,
   const SplitParameters& parameters,
@@ -151,11 +157,13 @@ HandAssignment SmoothedDynamicSplitAlgorithm::ProcessNoteOn(MidiNote note, const
 
   if (noteNumber < mSplitPoint)
   {
-    mLeftDynamicNotes.push_back(note);
+    if (std::find(mLeftDynamicNotes.begin(), mLeftDynamicNotes.end(), note) == mLeftDynamicNotes.end())
+      mLeftDynamicNotes.push_back(note);
     return HandAssignment::Left;
   }
 
-  mRightDynamicNotes.push_back(note);
+  if (std::find(mRightDynamicNotes.begin(), mRightDynamicNotes.end(), note) == mRightDynamicNotes.end())
+    mRightDynamicNotes.push_back(note);
   return HandAssignment::Right;
 }
 

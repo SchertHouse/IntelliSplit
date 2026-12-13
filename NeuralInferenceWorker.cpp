@@ -1,6 +1,7 @@
 #include "NeuralInferenceWorker.h"
 
 #include <algorithm>
+#include <array>
 #include <chrono>
 #include <cmath>
 #include <limits>
@@ -22,13 +23,74 @@ constexpr std::size_t kReliabilitySuspicionCount = 3;
 constexpr double kReliabilityMargin = 0.05;
 constexpr double kGlobalSearchMaximumCost = 2.5;
 constexpr double kGlobalSearchMinimumMargin = 0.1;
+constexpr double kGlobalSearchPositionPenaltyPerNote = 0.03;
+constexpr double kGlobalSearchMaximumPositionPenalty = 0.3;
 
-double IntervalCost(std::uint64_t left, std::uint64_t right, double sampleRate) noexcept
+struct TimingObservation
 {
-  const double leftSeconds = static_cast<double>(left) / sampleRate;
-  const double rightSeconds = static_cast<double>(right) / sampleRate;
-  const double scale = std::max({leftSeconds, rightSeconds, 1.0 / sampleRate});
-  return std::abs(leftSeconds - rightSeconds) / scale;
+  double position = 0.0;
+  double logTempoRatio = 0.0;
+};
+
+double TempoAdaptiveTimingCost(
+  const std::array<TimingObservation, kMatcherWindowSize - 1>& observations,
+  std::size_t count) noexcept
+{
+  if (count == 0)
+    return 0.0;
+
+  double meanPosition = 0.0;
+  double meanLogTempoRatio = 0.0;
+  for (std::size_t index = 0; index < count; ++index)
+  {
+    meanPosition += observations[index].position;
+    meanLogTempoRatio += observations[index].logTempoRatio;
+  }
+  meanPosition /= static_cast<double>(count);
+  meanLogTempoRatio /= static_cast<double>(count);
+
+  double slope = 0.0;
+  if (count >= 4)
+  {
+    double positionVariance = 0.0;
+    double covariance = 0.0;
+    for (std::size_t index = 0; index < count; ++index)
+    {
+      const double positionDelta = observations[index].position - meanPosition;
+      positionVariance += positionDelta * positionDelta;
+      covariance += positionDelta *
+        (observations[index].logTempoRatio - meanLogTempoRatio);
+    }
+    if (positionVariance > 0.0)
+      slope = covariance / positionVariance;
+  }
+
+  double cost = 0.0;
+  for (std::size_t index = 0; index < count; ++index)
+  {
+    const double expectedLogTempoRatio = meanLogTempoRatio +
+      slope * (observations[index].position - meanPosition);
+    cost += std::abs(
+      observations[index].logTempoRatio - expectedLogTempoRatio);
+  }
+  return cost;
+}
+
+void AddTimingObservation(
+  std::array<TimingObservation, kMatcherWindowSize - 1>& observations,
+  std::size_t& count,
+  std::size_t position,
+  std::uint64_t liveInterval,
+  std::uint64_t targetInterval) noexcept
+{
+  if (liveInterval == 0 || targetInterval == 0 ||
+      count == observations.size())
+    return;
+
+  observations[count++] = {
+    static_cast<double>(position),
+    std::log(static_cast<double>(liveInterval)) -
+      std::log(static_cast<double>(targetInterval))};
 }
 }
 
@@ -120,8 +182,9 @@ bool NeuralSequenceMatcher::FindGlobalMatch(
 
   const std::size_t windowSize = std::min(kGlobalSearchWindowSize, notes.size());
   const std::size_t liveStart = notes.size() - windowSize;
-  double bestCost = std::numeric_limits<double>::max();
-  double secondCost = std::numeric_limits<double>::max();
+  double bestScore = std::numeric_limits<double>::max();
+  double secondScore = std::numeric_limits<double>::max();
+  double bestSequenceCost = std::numeric_limits<double>::max();
   std::size_t bestTargetIndex = mModel.targetNotes.size();
   for (std::size_t targetIndexCandidate = 0;
        targetIndexCandidate + windowSize <= mModel.targetNotes.size();
@@ -129,6 +192,8 @@ bool NeuralSequenceMatcher::FindGlobalMatch(
   {
     double candidateCost = 0.0;
     bool valid = true;
+    std::array<TimingObservation, kMatcherWindowSize - 1> timingObservations{};
+    std::size_t timingObservationCount = 0;
     for (std::size_t offset = 0; offset < windowSize; ++offset)
     {
       const LiveNote& live = notes[liveStart + offset];
@@ -146,34 +211,55 @@ bool NeuralSequenceMatcher::FindGlobalMatch(
         const LiveNote& previousLive = notes[liveStart + offset - 1];
         const NeuralSequenceNote& previousTarget =
           mModel.targetNotes[targetIndexCandidate + offset - 1];
-        candidateCost += IntervalCost(
+        AddTimingObservation(
+          timingObservations,
+          timingObservationCount,
+          offset - 1,
           live.sampleTime - previousLive.sampleTime,
-          target.sampleTime - previousTarget.sampleTime,
-          mSampleRate);
+          target.sampleTime - previousTarget.sampleTime);
       }
     }
     if (!valid)
       continue;
-    candidateCost /= static_cast<double>(windowSize);
-    if (candidateCost < bestCost)
+    candidateCost += TempoAdaptiveTimingCost(
+      timingObservations, timingObservationCount);
+    const double sequenceCost = candidateCost / static_cast<double>(windowSize);
+    double candidateScore = sequenceCost;
+    if (mTargetCursor > 0)
     {
-      secondCost = bestCost;
-      bestCost = candidateCost;
+      const std::size_t expectedTargetIndex = mTargetCursor +
+        (mUnreliableCount > 0 ? mUnreliableCount - 1 : 0);
+      const std::size_t candidateTargetIndex =
+        targetIndexCandidate + windowSize - 1;
+      const std::size_t distance = candidateTargetIndex >= expectedTargetIndex
+        ? candidateTargetIndex - expectedTargetIndex
+        : expectedTargetIndex - candidateTargetIndex;
+      const double positionPenalty = std::min(
+        static_cast<double>(distance) * kGlobalSearchPositionPenaltyPerNote,
+        kGlobalSearchMaximumPositionPenalty);
+      candidateScore += positionPenalty;
+    }
+
+    if (candidateScore < bestScore)
+    {
+      secondScore = bestScore;
+      bestScore = candidateScore;
+      bestSequenceCost = sequenceCost;
       bestTargetIndex = targetIndexCandidate;
     }
-    else if (candidateCost < secondCost)
+    else if (candidateScore < secondScore)
     {
-      secondCost = candidateCost;
+      secondScore = candidateScore;
     }
   }
 
   if (bestTargetIndex == mModel.targetNotes.size() ||
-      bestCost > kGlobalSearchMaximumCost ||
-      secondCost - bestCost < kGlobalSearchMinimumMargin)
+      bestSequenceCost > kGlobalSearchMaximumCost ||
+      secondScore - bestScore < kGlobalSearchMinimumMargin)
     return false;
 
   targetIndex = bestTargetIndex + windowSize - 1;
-  cost = bestCost;
+  cost = bestSequenceCost;
   return true;
 }
 
@@ -223,6 +309,8 @@ bool NeuralSequenceMatcher::Match(
       const std::size_t targetStart = targetIndex + 1 - windowSize;
       const std::size_t liveStart = mLiveNotes.size() - windowSize;
       double cost = state.cost;
+      std::array<TimingObservation, kMatcherWindowSize - 1> timingObservations{};
+      std::size_t timingObservationCount = 0;
       for (std::size_t offset = 0; offset < windowSize; ++offset)
       {
         const LiveNote& live = mLiveNotes[liveStart + offset];
@@ -236,12 +324,16 @@ bool NeuralSequenceMatcher::Match(
           const LiveNote& previousLive = mLiveNotes[liveStart + offset - 1];
           const NeuralSequenceNote& previousTarget =
             mModel.targetNotes[targetStart + offset - 1];
-          cost += IntervalCost(
+          AddTimingObservation(
+            timingObservations,
+            timingObservationCount,
+            offset - 1,
             live.sampleTime - previousLive.sampleTime,
-            target.sampleTime - previousTarget.sampleTime,
-            mSampleRate);
+            target.sampleTime - previousTarget.sampleTime);
         }
       }
+      cost += TempoAdaptiveTimingCost(
+        timingObservations, timingObservationCount);
       cost += static_cast<double>(targetIndex >= state.targetCursor
         ? targetIndex - state.targetCursor : state.targetCursor - targetIndex) * 0.001;
       AlignmentState next;
