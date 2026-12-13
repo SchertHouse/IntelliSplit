@@ -66,6 +66,16 @@ jobs:
             throw "VST3 bundle not found: $bundlePath"
           }
 
+          foreach ($relativeDirectory in @("Contents\arm64ec-win", "Contents\Resources")) {
+            $directoryPath = Join-Path $bundlePath $relativeDirectory
+            if (Test-Path -LiteralPath $directoryPath -PathType Container) {
+              $entries = @(Get-ChildItem -LiteralPath $directoryPath -Force)
+              if ($entries.Count -eq 0) {
+                Remove-Item -LiteralPath $directoryPath -Force
+              }
+            }
+          }
+
           New-Item -ItemType Directory -Force -Path $releaseDir | Out-Null
           Compress-Archive -Path $bundlePath -DestinationPath $archivePath -Force
 
