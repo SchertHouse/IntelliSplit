@@ -36,6 +36,19 @@ bool WaitForTrainingResult(
   }
   return false;
 }
+
+bool WaitForTrainingToFinish(const intellisplit::MidiTrainingDatasetWorker& worker)
+{
+  for (int attempt = 0; attempt < 500; ++attempt)
+  {
+    const auto state = worker.TrainingState();
+    if (state == intellisplit::DatasetTrainingState::Ready ||
+        state == intellisplit::DatasetTrainingState::Failed)
+      return true;
+    std::this_thread::sleep_for(std::chrono::milliseconds(2));
+  }
+  return false;
+}
 }
 
 int main()
@@ -230,6 +243,18 @@ int main()
   assert(!DeserializeNeuralSequenceModel(
     unsupportedModelBytes.data(), unsupportedModelBytes.size(), unsupportedModel, error));
   assert(!error.empty());
+
+  assert(worker.RequestTraining(error));
+  assert(WaitForTrainingToFinish(worker));
+  assert(worker.ClearExamples());
+  assert(worker.TrainingState() == DatasetTrainingState::Idle);
+  std::vector<std::uint8_t> discardedModelBytes;
+  DatasetTrainingMetrics discardedMetrics;
+  bool discardedSucceeded = false;
+  std::string discardedError;
+  assert(!worker.TakeTrainingResult(
+    discardedModelBytes, discardedMetrics, discardedSucceeded, discardedError));
+  assert(worker.ExampleCount() == 0);
 
   std::filesystem::remove(csvPath);
 }

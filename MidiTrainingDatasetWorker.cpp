@@ -144,7 +144,21 @@ bool intellisplit::MidiTrainingDatasetWorker::ClearExamples()
       mWorkerFailed.load(std::memory_order_acquire) ||
       mStopRequested.load(std::memory_order_acquire);
   });
-  return mClearCompleted >= request;
+  if (mClearCompleted < request)
+    return false;
+  lock.unlock();
+
+  {
+    std::lock_guard<std::mutex> resultLock(mTrainingResultMutex);
+    mTrainingResultReady = false;
+    mTrainingResultSucceeded = false;
+    mTrainedModelBytes.clear();
+    mTrainingMetrics = DatasetTrainingMetrics{};
+    mTrainingError.clear();
+  }
+  mTrainingProgress.store(0, std::memory_order_relaxed);
+  mTrainingState.store(DatasetTrainingState::Idle, std::memory_order_release);
+  return true;
 }
 
 bool intellisplit::MidiTrainingDatasetWorker::RequestTraining(std::string& error)

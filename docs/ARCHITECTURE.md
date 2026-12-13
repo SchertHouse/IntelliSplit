@@ -18,7 +18,7 @@ Converte i parametri iPlug2 in `SplitParameters`, inoltra gli eventi di nota all
 
 La UI offre acquisizione RIGHT/LEFT/FULL, pausa/ripresa, stop, export CSV e caricamento CSV. Durante la pausa non vengono etichettati nuovi Note On, ma Note Off e CC64 continuano a raggiungere l'estrattore per mantenere coerente lo stato delle note.
 
-`MidiTrainingDatasetWorker` drena la coda su un thread dedicato. Mantiene due template sequenziali RIGHT/LEFT e una sequenza FULL acquisita suonando il brano completo. Il pulsante TRAIN allinea il FULL alle due sequenze, assegna a ogni Note On la mano corrispondente e serializza un modello binario `NeuralSequenceModel`. Il modello viene caricato tramite `NeuralInferenceWorker` e salvato nei preset insieme ai parametri.
+`MidiTrainingDatasetWorker` drena la coda su un thread dedicato. Mantiene due template sequenziali RIGHT/LEFT e una sequenza FULL acquisita suonando il brano completo. Il pulsante TRAIN allinea il FULL alle due sequenze, assegna a ogni Note On la mano corrispondente e serializza un modello binario `NeuralSequenceModel`. Il modello viene caricato tramite `NeuralInferenceWorker` e salvato negli stati/preset iPlug2 e nei file `.isplitpreset` insieme ai parametri.
 
 `NeuralSequenceMatcher` conserva la sequenza FULL etichettata e confronta le finestre locali del playback con il modello. Il training normalizza il tempo per sessione, ordina le note simultanee per pitch e usa un beam search globale con gap. Il playback usa lo stesso criterio di sequenza locale e può recuperare dopo una nota ambigua; se il matching fallisce, il routing usa il fallback tradizionale.
 

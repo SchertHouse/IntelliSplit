@@ -8,6 +8,7 @@
 #include <atomic>
 #include <cmath>
 #include <cstdio>
+#include <cstring>
 #include <filesystem>
 #include <fstream>
 #include <iomanip>
@@ -20,6 +21,9 @@ using namespace iplug::igraphics;
 namespace
 {
 constexpr int kMaxOctaveShift = intellisplit::kNumKeys / 12;
+constexpr std::uint32_t kPluginStateVersion = 1;
+constexpr std::uint32_t kMaxPluginStateModelBytes = 64u * 1024u * 1024u;
+constexpr char kPluginStateMagic[] = {'I', 'S', 'P', 'S'};
 
 int NormalizedMidiStatus(const IMidiMsg& msg)
 {
@@ -633,7 +637,7 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		auto clearDatasetButton = new MomentaryButtonControl(clearDatasetRect, EmptyClickActionFunc, "CLEAR", buttonStyle);
 		clearDatasetButton->SetActionFunction([this](IControl* pCaller) {
 			pCaller->GetUI()->ShowMessageBox(
-				"Clear all captured training examples? Exported CSV files and the loaded model will not be affected.",
+				"Clear all captured training examples and the loaded model? Exported CSV files will not be affected.",
 				"IntelliSplit Training", kMB_YESNO, [this](EMsgBoxResult result) {
 					if (result != kYES)
 						return;
@@ -647,9 +651,12 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 						return;
 					}
 
+					std::vector<std::uint8_t>().swap(mNeuralModelBytes);
+					mNeuralInferenceWorker.RequestModelClear();
+					mPresetLoadPending.store(true, std::memory_order_release);
 					RefreshTrainingStatus();
 					if (GetUI())
-						GetUI()->ShowMessageBox("Captured training examples cleared.",
+						GetUI()->ShowMessageBox("Training examples and loaded model cleared.",
 							"IntelliSplit Training", kMB_OK);
 				});
 		});
@@ -1697,6 +1704,75 @@ void IntelliSplit::UpdateChannelModeButtons()
 	updateButton(mRightModeButton, mode == intellisplit::kChannelModeRight);
 }
 
+bool IntelliSplit::SerializeState(IByteChunk& chunk) const
+{
+	if (mNeuralModelBytes.size() > kMaxPluginStateModelBytes)
+		return false;
+
+	const std::uint32_t modelSize = static_cast<std::uint32_t>(mNeuralModelBytes.size());
+	if (chunk.PutBytes(kPluginStateMagic, sizeof(kPluginStateMagic)) <= 0 ||
+		chunk.Put(&kPluginStateVersion) <= 0 ||
+		chunk.Put(&modelSize) <= 0)
+		return false;
+	if (modelSize > 0 &&
+		chunk.PutBytes(mNeuralModelBytes.data(), static_cast<int>(modelSize)) <= 0)
+		return false;
+
+	return SerializeParams(chunk);
+}
+
+int IntelliSplit::UnserializeState(const IByteChunk& chunk, int startPos)
+{
+	char magic[sizeof(kPluginStateMagic)]{};
+	std::uint32_t version = 0;
+	std::uint32_t modelSize = 0;
+	int position = chunk.GetBytes(magic, sizeof(magic), startPos);
+	if (position < 0 || std::memcmp(magic, kPluginStateMagic, sizeof(magic)) != 0)
+		return -1;
+	position = chunk.Get(&version, position);
+	if (position < 0 || version != kPluginStateVersion)
+		return -1;
+	position = chunk.Get(&modelSize, position);
+	if (position < 0 || modelSize > kMaxPluginStateModelBytes ||
+		chunk.Size() - position < static_cast<int>(modelSize) + kNumParams * static_cast<int>(sizeof(double)))
+		return -1;
+
+	std::vector<std::uint8_t> modelBytes;
+	std::vector<std::uint8_t> workerModelBytes;
+	try
+	{
+		modelBytes.resize(modelSize);
+		if (modelSize > 0)
+		{
+			position = chunk.GetBytes(modelBytes.data(), static_cast<int>(modelSize), position);
+			if (position < 0)
+				return -1;
+
+			intellisplit::NeuralSequenceModel sequenceModel;
+			std::string modelError;
+			if (!intellisplit::DeserializeNeuralSequenceModel(
+				modelBytes.data(), modelBytes.size(), sequenceModel, modelError))
+				return -1;
+			workerModelBytes = modelBytes;
+		}
+	}
+	catch (const std::bad_alloc&)
+	{
+		return -1;
+	}
+
+	const int paramsEnd = UnserializeParams(chunk, position);
+	if (paramsEnd < 0)
+		return -1;
+
+	mNeuralModelBytes = std::move(modelBytes);
+	if (workerModelBytes.empty())
+		mNeuralInferenceWorker.RequestModelClear();
+	else
+		mNeuralInferenceWorker.RequestModelLoad(std::move(workerModelBytes));
+	return paramsEnd;
+}
+
 bool IntelliSplit::SavePresetFile(const char* path) const
 {
 	if (!path || !path[0])
@@ -1820,7 +1896,6 @@ bool IntelliSplit::LoadPresetFile(const char* path)
 		SendParameterValueFromUI(paramIdx, GetParam(paramIdx)->ToNormalized(values[static_cast<std::size_t>(paramIdx)]));
 	}
 
-	mPresetLoadPending.store(true, std::memory_order_release);
 	OnRestoreState();
 	return true;
 }
@@ -1828,6 +1903,7 @@ bool IntelliSplit::LoadPresetFile(const char* path)
 void IntelliSplit::OnRestoreState()
 {
 	Plugin::OnRestoreState();
+	mPresetLoadPending.store(true, std::memory_order_release);
 	UpdateSmoothingCoefficient();
 	mNeuralInferenceWorker.SetGlobalSearchEnabled(GetParam(kGlobalSearch)->Bool());
 	UpdateChannelModeButtons();

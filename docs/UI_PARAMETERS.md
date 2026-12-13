@@ -29,9 +29,9 @@ Il plug-in ha una sola uscita MIDI: `LEFT HAND CH` e `RIGHT HAND CH` impostano i
 ## Algoritmo e preset su file
 Il menu `ALGORITHM` cambia strategia al successivo blocco/evento DSP. Se ci sono note tenute, il cambio le rilascia sui canali di uscita prima di azzerare lo stato interno, evitando note bloccate.
 
-`SAVE` esporta tutti i parametri del plug-in in un file `.isplitpreset`; incorpora anche i byte del modello sequenziale, se caricato. `LOAD` valida parametri e modello prima di applicare i cambiamenti e non modifica lo stato se il file non è valido. Un caricamento rilascia prima le note sui canali correnti e azzera lo stato dell'algoritmo sul DSP.
+`SAVE` esporta tutti i parametri del plug-in in un file `.isplitpreset`; incorpora anche i byte del modello sequenziale, se caricato. `LOAD` valida parametri e modello prima di applicare i cambiamenti e non modifica lo stato se il file non è valido. Un caricamento rilascia prima le note sui canali correnti e azzera lo stato dell'algoritmo sul DSP. Lo stato nativo dell'host e i preset iPlug2 incorporano anch'essi il modello, se presente; uno stato senza modello è valido e cancella il modello attivo al ripristino.
 
-Il pulsante `LOAD CSV` importa il CSV sequenziale esportato da `EXPORT CSV`; il file deve contenere righe RIGHT, LEFT e FULL e può essere usato direttamente con `TRAIN`. Il modello viene conservato dentro il preset tramite `SAVE` e ripristinato tramite `LOAD`. `RIGHT` e `LEFT` avviano sessioni di acquisizione delle mani; `FULL` registra il brano completo da allineare; `PAUSE / RESUME`, `STOP` ed `EXPORT CSV` gestiscono la raccolta CSV.
+Il pulsante `LOAD CSV` importa il CSV sequenziale esportato da `EXPORT CSV`; il file deve contenere righe RIGHT, LEFT e FULL e può essere usato direttamente con `TRAIN`. `CLEAR` elimina gli esempi acquisiti e il modello caricato, ma non i CSV esportati. Il modello viene conservato dentro il preset tramite `SAVE` e ripristinato tramite `LOAD`. `RIGHT` e `LEFT` avviano sessioni di acquisizione delle mani; `FULL` registra il brano completo da allineare; `PAUSE / RESUME`, `STOP` ed `EXPORT CSV` gestiscono la raccolta CSV.
 
 ## Decay Time
 Registrato in millisecondi e controllato visivamente da `IVKnobControl`; determina il decadimento dell'attività in `Dynamic`, `Smooth Dynamic` e nel fallback tradizionale di Neural. Le barre colorate della visualizzazione Neural hanno invece un decadimento fisso di 10 secondi.
@@ -72,4 +72,4 @@ Il grafico riceve una copia dello snapshot DSP tramite `SendControlMsgFromDelega
 I campi Min e Max espongono entrambi 0..127. L'intervallo è allineato al parametro; la validazione della relazione Min <= Max resta da implementare.
 
 ## Persistenza
-Il repository abilita l'infrastruttura iPlug2 degli stati con `PLUG_DOES_STATE_CHUNKS 0`. Gli stati host continuano a usare i parametri iPlug2. I file `.isplitpreset` sono un formato portabile aggiuntivo, esplicitamente versionato, e comprendono tutti i parametri registrati.
+Il repository abilita l'infrastruttura iPlug2 degli stati con `PLUG_DOES_STATE_CHUNKS 1`. Gli stati host e i preset iPlug2 salvano i parametri e, se presente, il modello sequenziale. I file `.isplitpreset` sono un formato portabile aggiuntivo, esplicitamente versionato, e comprendono tutti i parametri registrati e il modello.

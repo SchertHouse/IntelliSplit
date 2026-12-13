@@ -77,6 +77,8 @@ public:
 	explicit IntelliSplit(const iplug::InstanceInfo& info);
 
 #if IPLUG_DSP // http://bit.ly/2S64BDd
+	bool SerializeState(iplug::IByteChunk& chunk) const override;
+	int UnserializeState(const iplug::IByteChunk& chunk, int startPos) override;
 	void ProcessBlock(iplug::sample** inputs, iplug::sample** outputs, int nFrames) override;
 	void ProcessMidiMsg(const iplug::IMidiMsg& msg) override;
 	void OnParamChange(int paramIdx, iplug::EParamSource source, int sampleOffset = -1) override;

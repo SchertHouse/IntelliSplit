@@ -17,9 +17,9 @@
 **Motivazione:** parametri e vettori sono definiti per sinistra e destra.
 **Implicazioni:** la modalità Mix richiede l'invio e il tracciamento della stessa nota su entrambi i canali.
 
-### Decisione: Nessun state chunk
-**Stato:** Esistente. `PLUG_DOES_STATE_CHUNKS 0`.
-**Implicazioni:** lo stato dell'host usa i parametri iPlug2; l'import/export manuale usa inoltre file `.isplitpreset` versionati e validati.
+### Decisione: Modello incluso nello stato iPlug2
+**Stato:** Implementata. `PLUG_DOES_STATE_CHUNKS 1`.
+**Implicazioni:** stato host e preset iPlug2 salvano parametri e modello sequenziale opzionale; i file `.isplitpreset` restano un formato portabile aggiuntivo.
 
 ### Decisione: Array MIDI fisso da 128 note
 **Stato:** Esistente.
