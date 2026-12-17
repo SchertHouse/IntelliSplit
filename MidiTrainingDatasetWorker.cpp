@@ -503,13 +503,7 @@ bool intellisplit::MidiTrainingDatasetWorker::BuildSequenceModel(
       note.sampleTime -= origin;
     std::stable_sort(sequence.begin(), sequence.end(),
       [](const NeuralSequenceNote& left, const NeuralSequenceNote& right) {
-        if (left.sampleTime != right.sampleTime)
-          return left.sampleTime < right.sampleTime;
-        if (left.pitch != right.pitch)
-          return left.pitch < right.pitch;
-        if (left.channel != right.channel)
-          return left.channel < right.channel;
-        return left.velocity < right.velocity;
+        return left.sampleTime < right.sampleTime;
       });
     return sequence;
   };

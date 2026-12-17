@@ -42,7 +42,9 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 - `tests/MidiTrainingDatasetWorkerTests.cpp`: test del consumo, allineamento e round-trip del modello sequenziale.
 - `NeuralSequenceModel.h`: formato binario del brano FULL etichettato.
 - `NeuralSequenceMatcher.h` e `NeuralInferenceWorker.h/.cpp`: matching locale fuori dal callback audio.
-- `tests/NeuralInferenceWorkerTests.cpp`: verifica del matching sequenziale e del fallback.
+- `NeuralSplitCursor.h`: cursore Neural interpolato e assegnazione basata sul lato del cursore, con frizione configurabile.
+- `tests/NeuralInferenceWorkerTests.cpp`: verifica del matching sequenziale asincrono.
+- `tests/NeuralSplitCursorTests.cpp`: verifica dell'interpolazione, dell'assegnazione LEFT/RIGHT e della resistenza.
 - `IBarGraphControl.h`: controllo personalizzato per visualizzare attività e divisione.
 - `ThreadSafeVector.h`: archivio protetto da mutex delle note instradate alle mani.
 - `Utils.h`: funzioni di smoothing e tempo.
@@ -59,7 +61,7 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 - `MidiTrainingCapture`: riceve Note On/Off e CC64 da `ProcessMidiMsg`, con timestamp in campioni e label RIGHT/LEFT/FULL. La UI consente di avviare le tre sessioni, mettere in pausa/riprendere, fermare ed esportare il dataset.
 - `MidiTrainingDatasetWorker`: drena la coda fuori dal callback audio e allinea il FULL alle sequenze RIGHT/LEFT.
 - `NeuralInferenceWorker`: esegue matching asincrono e restituisce RIGHT/LEFT quando la finestra locale coincide con la sequenza FULL.
-- `IntelliSplit`: in modalità Neural ritarda Note On/Off secondo la manopola e ricade sull'algoritmo Dynamic/Smooth Dynamic selezionato se il modello non risponde o la confidenza è insufficiente.
+- `IntelliSplit`: in modalità Neural ritarda Note On/Off secondo la manopola e instrada gli eventi senza classificazione tramite il cursore interpolato, mai tramite Dynamic/Smooth Dynamic.
 - `ISplitAlgorithm`: API sostituibile; `DynamicSplitAlgorithm` è la strategia predefinita, `SmoothedDynamicSplitAlgorithm` è selezionabile a runtime e limita i movimenti bruschi del centro.
 - `ThreadSafeVector<uint8_t>`: tiene traccia delle note assegnate a sinistra/destra per il routing.
 - `IBarGraphControl<N_KEY>`: mostra l'attività della tastiera e il marcatore della divisione.

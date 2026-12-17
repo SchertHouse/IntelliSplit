@@ -5,6 +5,7 @@
 #include "MidiTrainingCapture.h"
 #include "MidiTrainingDatasetWorker.h"
 #include "NeuralInferenceWorker.h"
+#include "NeuralSplitCursor.h"
 #include "SplitAlgorithm.h"
 #include "SmoothedDynamicSplitAlgorithm.h"
 #include "MidiRoutingLedger.h"
@@ -42,7 +43,7 @@ constexpr int kDefaultMaximumNote = 108;
 constexpr int kInitialLeftChannel = 1;
 constexpr int kInitialRightChannel = 2;
 constexpr int kNumPresets = 1;
-class NeuralFallbackLedControl;
+class NeuralStatusLedControl;
 }
 
 enum EParams
@@ -96,6 +97,8 @@ private:
 		bool noteOn = false;
 		bool hasResult = false;
 		bool hasClassification = false;
+		bool hasTrajectory = false;
+		float trajectorySplitPoint = 0.0f;
 		intellisplit::TrainingHand hand = intellisplit::TrainingHand::Right;
 	};
 
@@ -130,7 +133,7 @@ private:
 	static_assert((kNeuralRequestLookupCapacity & (kNeuralRequestLookupCapacity - 1)) == 0,
 		"Neural request lookup capacity must be a power of two");
 	static_assert(kSmoothDynamicAlgorithmIndex + 1 == intellisplit::kNumAlgorithms,
-		"Fallback algorithm indexes must match the configured algorithms");
+		"Smooth Dynamic index must match the configured algorithms");
 
 	std::array<std::unique_ptr<intellisplit::ISplitAlgorithm>, intellisplit::kNumAlgorithms> mSplitAlgorithms;
 	intellisplit::ISplitAlgorithm* mSplitAlgorithm = nullptr;
@@ -154,7 +157,7 @@ private:
 	iplug::igraphics::IControl* mNeuralLatencyControl = nullptr;
 	iplug::igraphics::IControl* mCursorResistanceControl = nullptr;
 	iplug::igraphics::IControl* mGlobalSearchControl = nullptr;
-	intellisplit::NeuralFallbackLedControl* mNeuralFallbackLedControl = nullptr;
+	intellisplit::NeuralStatusLedControl* mNeuralStatusLedControl = nullptr;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotActivity;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotNeuralLeftActivity;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotNeuralRightActivity;
@@ -164,12 +167,13 @@ private:
 	std::atomic<float> mUISnapshotSplitPoint{static_cast<float>(intellisplit::kDefaultSplit)};
 	std::atomic<std::uint32_t> mUISnapshotSequence{0};
 	std::atomic<bool> mUISnapshotNeuralMode{false};
+	std::atomic<bool> mUISnapshotNeuralInterpolating{false};
 	std::array<float, intellisplit::kNumKeys> mNeuralLeftActivity{};
 	std::array<float, intellisplit::kNumKeys> mNeuralRightActivity{};
 	std::array<bool, intellisplit::kNumKeys> mNeuralLeftHeldNotes{};
 	std::array<bool, intellisplit::kNumKeys> mNeuralRightHeldNotes{};
-	int mLastNeuralLeftNote = -1;
-	int mLastNeuralRightNote = -1;
+	intellisplit::NeuralSplitCursor mNeuralSplitCursor;
+	bool mNeuralInterpolationActive = false;
 	std::atomic<bool> mCancelResetRequested{false};
 	std::uint32_t mLastUISnapshotSequence = 0;
 	std::array<ScheduledNeuralEvent, kNeuralScheduleCapacity> mNeuralSchedule{};
@@ -192,16 +196,17 @@ private:
 	void RecordNeuralVisualizationNoteOn(int note, bool leftHand) noexcept;
 	void RecordNeuralVisualizationNoteOff(int note, bool leftHand) noexcept;
 	void ResetNeuralVisualization() noexcept;
-	void UpdateNeuralFallbackSplit(int note, intellisplit::TrainingHand hand) noexcept;
+	void UpdateNeuralSplitCursor(int note, intellisplit::TrainingHand hand) noexcept;
+	intellisplit::TrainingHand AssignNeuralInterpolatedNote(
+		int note, bool hasTrajectory = false, float trajectorySplitPoint = 0.0f) noexcept;
 	void ApplyPendingUICommands();
 	void UpdateSmoothingCoefficient() noexcept;
 	intellisplit::SplitParameters GetSplitParameters() const;
 	void ProcessMidiMsgImmediate(const iplug::IMidiMsg& msg, bool hasNeuralDecision = false,
-		intellisplit::TrainingHand neuralHand = intellisplit::TrainingHand::Right,
-		bool updateFallbackState = false);
+		intellisplit::TrainingHand neuralHand = intellisplit::TrainingHand::Right);
 	void DrainNeuralResults();
 	void DispatchDueNeuralEvents(std::int64_t blockEnd, int nFrames);
-	void SignalNeuralFallbackTimeout() noexcept;
+	void SignalNeuralTimeout() noexcept;
 	void SignalNeuralIndicator(NeuralIndicatorEvent indicator) noexcept;
 	void QueueHandNoteRelease(bool leftHand) noexcept;
 	void ReleaseTrackedOutputNotes() noexcept;
@@ -227,6 +232,7 @@ private:
 	std::int64_t mResetDeadlineSample = 0;
 	std::int64_t mCurrentSample = 0;
 	std::int64_t mNextEvolveSample = 0;
+	bool mNeuralResetPending = false;
 
 	int TransposeNoteByOctaves(int note, int octaves) const;
 #endif

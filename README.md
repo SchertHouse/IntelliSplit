@@ -2,7 +2,7 @@
 
 IntelliSplit è un plug-in MIDI scritto in C++ e basato su iPlug2. Analizza l'attività delle note in ingresso, assegna dinamicamente le note alla mano sinistra o destra e le instrada verso canali MIDI e transposizioni indipendenti.
 
-L'interfaccia permette di scegliere tra `Dynamic`, `Smooth Dynamic` e `Neural`, acquisire le sessioni RIGHT, LEFT e FULL e costruire un modello sequenziale direttamente nel plug-in. Neural allinea il brano completo alle due mani registrate separatamente, quindi usa il modello allineato per riconoscere il brano durante il playback. Il worker CPU asincrono usa una latenza configurabile e il fallback all'algoritmo tradizionale selezionato. I preset `.isplitpreset` salvano tutti i parametri e incorporano il modello sequenziale attivo.
+L'interfaccia permette di scegliere tra `Dynamic`, `Smooth Dynamic` e `Neural`, acquisire le sessioni RIGHT, LEFT e FULL e costruire un modello sequenziale direttamente nel plug-in. Neural allinea il brano completo alle due mani registrate separatamente, quindi usa il modello allineato per riconoscere il brano durante il playback. Il worker CPU asincrono usa una latenza configurabile; quando il matching è incerto, il cursore segue i prossimi punti LEFT/RIGHT della sequenza FULL e assegna le note in base alla sua posizione effettiva, con la frizione di `RESIST.`. Gli allineamenti ambigui che concordano sulla mano vengono comunque classificati. I preset `.isplitpreset` salvano tutti i parametri e incorporano il modello sequenziale attivo.
 
 ### Addestrare il modello nel plug-in
 

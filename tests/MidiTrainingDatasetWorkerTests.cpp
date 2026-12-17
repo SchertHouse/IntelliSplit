@@ -256,5 +256,42 @@ int main()
     discardedModelBytes, discardedMetrics, discardedSucceeded, discardedError));
   assert(worker.ExampleCount() == 0);
 
+  const std::filesystem::path tiedOrderCsvPath = std::filesystem::temp_directory_path() /
+    ("IntelliSplitTrainingDatasetWorkerTiedOrder-" +
+      std::to_string(uniqueSuffix) + ".csv");
+  {
+    std::ofstream tiedOrderCsv(tiedOrderCsvPath);
+    assert(tiedOrderCsv);
+    tiedOrderCsv
+      << "sequence,sample_time,channel,note,velocity,duration\n"
+      << "RIGHT,0,0,72,80,0\n"
+      << "RIGHT,100,0,60,80,0\n"
+      << "LEFT,0,0,55,80,0\n"
+      << "LEFT,100,0,50,80,0\n"
+      << "FULL,0,0,72,80,0\n"
+      << "FULL,0,0,55,80,0\n"
+      << "FULL,100,0,60,80,0\n"
+      << "FULL,100,0,50,80,0\n";
+  }
+  error.clear();
+  assert(worker.ImportCsv(tiedOrderCsvPath.u8string().c_str(), error));
+  assert(error.empty());
+  assert(worker.RequestTraining(error));
+  std::vector<std::uint8_t> tiedOrderModelBytes;
+  DatasetTrainingMetrics tiedOrderMetrics;
+  bool tiedOrderSucceeded = false;
+  assert(WaitForTrainingResult(
+    worker, tiedOrderModelBytes, tiedOrderMetrics, tiedOrderSucceeded, error));
+  assert(tiedOrderSucceeded);
+  NeuralSequenceModel tiedOrderModel;
+  assert(DeserializeNeuralSequenceModel(
+    tiedOrderModelBytes.data(), tiedOrderModelBytes.size(), tiedOrderModel, error));
+  assert(tiedOrderModel.targetNotes.size() == 4);
+  assert(tiedOrderModel.targetNotes[0].pitch == 72);
+  assert(tiedOrderModel.targetNotes[1].pitch == 55);
+  assert(tiedOrderModel.targetNotes[2].pitch == 60);
+  assert(tiedOrderModel.targetNotes[3].pitch == 50);
+
   std::filesystem::remove(csvPath);
+  std::filesystem::remove(tiedOrderCsvPath);
 }

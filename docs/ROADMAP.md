@@ -8,7 +8,7 @@
 - Implementato: le Note On con velocity zero vengono trattate come Note Off.
 - Implementato: infrastruttura iniziale di acquisizione supervisionata con coda SPSC, etichette RIGHT/LEFT, timestamp in campioni e cattura di Note On/Off e CC64; test standalone e build Windows VST3 Debug x64 superati.
 - Implementato: contratto feature v2 C++/Python con storia sequenziale trasponibile e test di durata/sustain/duplicati; sono disponibili strumenti Python per generare dati sintetici di formato, non rappresentativi di pianisti.
-- Implementato: worker Neural nativo, matching del modello sequenziale fuori dal callback audio, coda di scheduling a latenza configurabile e fallback alla strategia tradizionale.
+- Implementato: worker Neural nativo, matching del modello sequenziale fuori dal callback audio, coda di scheduling a latenza configurabile e routing interpolato per i casi incerti o scaduti. `RESIST.` friziona il cursore durante l'interpolazione; le classificazioni certe aggiornano subito il confine. L'interpolazione è indicata in rosso nella UI.
 - Implementato: worker dataset fuori dal callback audio, acquisizione UI RIGHT/LEFT, pausa/ripresa, stop, routing diretto alla mano selezionata ed export CSV delle feature.
 - Implementato: selettore runtime Neural, manopola latenza visibile solo in Neural e preset v2 con modello sequenziale nativo incorporato; il formato preset v1 resta importabile.
 - In corso: validazione del matcher su brani reali e test della modalità Neural in host.

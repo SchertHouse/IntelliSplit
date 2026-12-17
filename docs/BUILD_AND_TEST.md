@@ -129,9 +129,9 @@ link /nologo "%TEMP%\MidiTrainingDatasetWorkerTests.obj" "%TEMP%\MidiTrainingCap
 "%TEMP%\MidiTrainingDatasetWorkerTests.exe"
 ```
 
-Il worker conserva i template RIGHT/LEFT e la sequenza FULL. Il test copre l'acquisizione FULL, il modello sequenziale, il round-trip binario e il round-trip CSV. Per addestrare dalla UI, registra RIGHT, LEFT e FULL, quindi premi TRAIN; in alternativa usa EXPORT per salvare il CSV, LOAD CSV per ricaricarlo e TRAIN per costruire il modello. Il modello allinea il FULL alle due mani usando pitch, timing relativo, durata e velocità.
+Il worker conserva i template RIGHT/LEFT e la sequenza FULL. Il test copre l'acquisizione FULL, il modello sequenziale, il round-trip binario e il round-trip CSV. Per addestrare dalla UI, registra RIGHT, LEFT e FULL, quindi premi TRAIN; in alternativa usa EXPORT per salvare il CSV, LOAD CSV per ricaricarlo e TRAIN per costruire il modello. Il modello allinea il FULL alle due mani usando pitch, timing relativo, durata e velocità, preservando l'ordine acquisito quando più note condividono lo stesso timestamp. I modelli creati in precedenza non recuperano l'ordine perso: per applicare la correzione a un brano già addestrato, acquisisci di nuovo RIGHT, LEFT e FULL e premi TRAIN.
 
-Il worker Neural verifica il fallback senza modello, il caricamento del modello sequenziale nativo e il matching asincrono:
+Il worker Neural verifica il comportamento senza modello, il caricamento del modello sequenziale nativo e il matching asincrono. Ogni evento locale può avanzare solo alla prossima nota attesa del FULL; un mismatch mantiene il cursore. Il test di sequenza lunga con variazioni di tempo verifica anche che la potatura del beam non elimini il match locale corrente. Solo GLOBAL può riallineare la sequenza dopo tre eventi non allineati.
 
 ```bat
 cl /nologo /EHsc /std:c++17 /I . /c tests\NeuralInferenceWorkerTests.cpp /Fo"%TEMP%\NeuralInferenceWorkerTests.obj"
@@ -142,7 +142,24 @@ link /nologo "%TEMP%\NeuralInferenceWorkerTests.obj" "%TEMP%\MidiTrainingCapture
 "%TEMP%\NeuralInferenceWorkerTests.exe"
 ```
 
-Il routing Neural ritarda Note On/Off in base al controllo 0-100 ms. Se il matcher non trova un allineamento o il worker non risponde entro la scadenza, viene usato l'algoritmo tradizionale selezionato come fallback. I preset includono i parametri e i byte del modello sequenziale.
+Il log diagnostico di avanzamento è controllato da `INTELLISPLIT_NEURAL_PROGRESS_LOG_ENABLED` in `config.h` (1 per attivarlo, 0 per disattivarlo; richiede una nuova build). Quando è attivo, ogni istanza scrive `%TEMP%\IntelliSplit_NeuralProgress_<timestamp>_<instance>.csv` con indice candidato e confermato, percentuali sul numero di note FULL, delta tra eventi e flag `anomalous_jump` (delta oltre una nota o regressione). La UI mostra `ML READY + LOG` quando il log è pronto e `LOG ERROR` in caso di errore; gli eventuali record persi incrementano il contatore `warn`.
+
+Il cursore Neural e l'assegnazione interpolata si verificano senza iPlug2:
+
+```bat
+cl /nologo /EHsc /std:c++17 /I . tests\NeuralSplitCursorTests.cpp /Fe:"%TEMP%\NeuralSplitCursorTests.exe"
+"%TEMP%\NeuralSplitCursorTests.exe"
+```
+
+Il test copre il confine ricavato dai riferimenti LEFT/RIGHT aggiornato subito anche con `RESIST.` attiva, la scelta della mano ai due lati del cursore, il limite di spostamento imposto da `RESIST.` durante l'interpolazione incerta, il seguito di target di traiettoria successivi e i limiti Min/Max. `NeuralInferenceWorkerTests.cpp` copre anche allineamenti ripetuti che concordano sulla mano e le stime del confine derivate dalle note successive nel FULL.
+
+I fixture di regressione in `tests\fixtures\midi` sono raggruppati dal prefisso del brano e dal suffisso `_LEFT`, `_RIGHT` o `_FULL`. La verifica automatica individua tutti i gruppi e controlla che ciascuno abbia i tre template e file MIDI validi:
+
+```bat
+python -m unittest discover -s tests -p test_midi_regression_fixtures.py
+```
+
+Il routing Neural ritarda Note On/Off in base al controllo 0-100 ms. Se il matcher perde un allineamento mantiene la traiettoria dell'ultima posizione tracciata; se il worker non risponde entro la scadenza, l'evento ritardato riusa la traiettoria disponibile con la resistenza attiva anche sul routing. Senza una traiettoria, l'assegnazione usa gli ultimi riferimenti classificati. Il cursore diventa rosso durante l'interpolazione. La verifica end-to-end di output MIDI con questi fixture richiede ancora una DAW; i preset includono i parametri e i byte del modello sequenziale.
 
 ## Contratto feature
 Test C++ standalone del contratto feature:

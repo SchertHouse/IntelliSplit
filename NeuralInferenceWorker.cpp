@@ -1,11 +1,17 @@
 #include "NeuralInferenceWorker.h"
+#include "config.h"
 
 #include <algorithm>
 #include <array>
 #include <chrono>
 #include <cmath>
+#include <filesystem>
+#include <fstream>
+#include <iomanip>
 #include <limits>
+#include <locale>
 #include <new>
+#include <system_error>
 #include <utility>
 
 namespace intellisplit
@@ -13,10 +19,9 @@ namespace intellisplit
 namespace
 {
 constexpr std::size_t kMatcherWindowSize = 8;
-constexpr std::size_t kMatcherSearchAhead = 24;
-constexpr std::size_t kMatcherSearchBehind = 8;
 constexpr std::size_t kMatcherBeamWidth = 64;
 constexpr double kMatcherGapPenalty = 0.75;
+constexpr double kMatcherPositionPenaltyPerNote = 0.03;
 constexpr std::size_t kGlobalSearchWindowSize = 8;
 constexpr std::size_t kGlobalSearchMinimumNotes = 8;
 constexpr std::size_t kReliabilitySuspicionCount = 3;
@@ -25,6 +30,8 @@ constexpr double kGlobalSearchMaximumCost = 2.5;
 constexpr double kGlobalSearchMinimumMargin = 0.1;
 constexpr double kGlobalSearchPositionPenaltyPerNote = 0.03;
 constexpr double kGlobalSearchMaximumPositionPenalty = 0.3;
+constexpr std::size_t kTrajectoryLookAheadNotes = 16;
+std::atomic<std::uint32_t> gProgressLogInstance{0};
 
 struct TimingObservation
 {
@@ -119,9 +126,12 @@ void NeuralSequenceMatcher::Clear() noexcept
   mLiveNotes.clear();
   mGlobalSearchNotes.clear();
   mAlignmentStates.clear();
+  mLiveEventCount = 0;
   mLastEventSampleTime = 0;
   mHasLastEventSampleTime = false;
   mTargetCursor = 0;
+  mCandidateCursor = 0;
+  mHasTrackedTargetPosition = false;
 }
 
 void NeuralSequenceMatcher::Reset(double sampleRate) noexcept
@@ -130,10 +140,13 @@ void NeuralSequenceMatcher::Reset(double sampleRate) noexcept
   mLiveNotes.clear();
   mGlobalSearchNotes.clear();
   mAlignmentStates = {AlignmentState{}};
+  mLiveEventCount = 0;
   mLastEventSampleTime = 0;
   mHasLastEventSampleTime = false;
   mTargetCursor = 0;
+  mCandidateCursor = 0;
   mUnreliableCount = 0;
+  mHasTrackedTargetPosition = false;
 }
 
 void NeuralSequenceMatcher::SetResyncMilliseconds(double milliseconds) noexcept
@@ -159,8 +172,11 @@ void NeuralSequenceMatcher::ObserveEvent(const MidiTrainingEvent& event) noexcep
     mLiveNotes.clear();
     mGlobalSearchNotes.clear();
     mAlignmentStates = {AlignmentState{}};
+    mLiveEventCount = 0;
     mTargetCursor = 0;
+    mCandidateCursor = 0;
     mUnreliableCount = 0;
+    mHasTrackedTargetPosition = false;
   }
   mLastEventSampleTime = event.sampleTime;
   mHasLastEventSampleTime = true;
@@ -169,6 +185,55 @@ void NeuralSequenceMatcher::ObserveEvent(const MidiTrainingEvent& event) noexcep
 bool NeuralSequenceMatcher::IsReady() const noexcept
 {
   return !mModel.targetNotes.empty();
+}
+
+bool NeuralSequenceMatcher::EstimateTrajectorySplitPoint(
+  std::size_t targetIndex,
+  float& splitPoint) const noexcept
+{
+  if (mModel.targetNotes.empty())
+    return false;
+
+  targetIndex = std::min(targetIndex, mModel.targetNotes.size() - 1);
+  const std::size_t previousStart =
+    targetIndex > kTrajectoryLookAheadNotes
+      ? targetIndex - kTrajectoryLookAheadNotes : 0;
+  int previousLeft = -1;
+  int previousRight = -1;
+  for (std::size_t index = targetIndex + 1; index > previousStart; --index)
+  {
+    const NeuralSequenceNote& note = mModel.targetNotes[index - 1];
+    if (note.hand == TrainingHand::Left && previousLeft < 0)
+      previousLeft = note.pitch;
+    else if (note.hand == TrainingHand::Right && previousRight < 0)
+      previousRight = note.pitch;
+    if (previousLeft >= 0 && previousRight >= 0)
+      break;
+  }
+
+  const std::size_t futureEnd = std::min(
+    mModel.targetNotes.size(),
+    targetIndex + 1 + kTrajectoryLookAheadNotes);
+  int nextLeft = -1;
+  int nextRight = -1;
+  for (std::size_t index = targetIndex + 1; index < futureEnd; ++index)
+  {
+    const NeuralSequenceNote& note = mModel.targetNotes[index];
+    if (note.hand == TrainingHand::Left && nextLeft < 0)
+      nextLeft = note.pitch;
+    else if (note.hand == TrainingHand::Right && nextRight < 0)
+      nextRight = note.pitch;
+    if (nextLeft >= 0 && nextRight >= 0)
+      break;
+  }
+
+  const int leftPitch = nextLeft >= 0 ? nextLeft : previousLeft;
+  const int rightPitch = nextRight >= 0 ? nextRight : previousRight;
+  if (leftPitch < 0 || rightPitch < 0)
+    return false;
+
+  splitPoint = static_cast<float>(leftPitch + rightPitch) * 0.5f;
+  return true;
 }
 
 bool NeuralSequenceMatcher::FindGlobalMatch(
@@ -192,7 +257,7 @@ bool NeuralSequenceMatcher::FindGlobalMatch(
   {
     double candidateCost = 0.0;
     bool valid = true;
-    std::array<TimingObservation, kMatcherWindowSize - 1> timingObservations{};
+    std::array<TimingObservation, kGlobalSearchWindowSize - 1> timingObservations{};
     std::size_t timingObservationCount = 0;
     for (std::size_t offset = 0; offset < windowSize; ++offset)
     {
@@ -265,25 +330,26 @@ bool NeuralSequenceMatcher::FindGlobalMatch(
 
 bool NeuralSequenceMatcher::Match(
   const MidiTrainingEvent& event,
-  TrainingHand& hand) noexcept
+  TrainingHand& hand,
+  float& trajectorySplitPoint,
+  bool& hasTrajectory) noexcept
 {
+  hasTrajectory = false;
   if (event.type != MidiTrainingEventType::NoteOn ||
       event.data1 >= kMidiNoteCount || !IsReady())
     return false;
 
+  mCandidateCursor = mTargetCursor;
+  ++mLiveEventCount;
   mLiveNotes.push_back({event.sampleTime, event.data1, event.data2});
   mGlobalSearchNotes.push_back({event.sampleTime, event.data1, event.data2});
   std::stable_sort(mLiveNotes.begin(), mLiveNotes.end(),
     [](const LiveNote& left, const LiveNote& right) {
-      if (left.sampleTime != right.sampleTime)
-        return left.sampleTime < right.sampleTime;
-      return left.pitch < right.pitch;
+      return left.sampleTime < right.sampleTime;
     });
   std::stable_sort(mGlobalSearchNotes.begin(), mGlobalSearchNotes.end(),
     [](const LiveNote& left, const LiveNote& right) {
-      if (left.sampleTime != right.sampleTime)
-        return left.sampleTime < right.sampleTime;
-      return left.pitch < right.pitch;
+      return left.sampleTime < right.sampleTime;
     });
   if (mLiveNotes.size() > kMatcherWindowSize)
     mLiveNotes.erase(mLiveNotes.begin(), mLiveNotes.end() - kMatcherWindowSize);
@@ -293,19 +359,15 @@ bool NeuralSequenceMatcher::Match(
       mGlobalSearchNotes.end() - kGlobalSearchWindowSize * 2);
   const std::size_t windowSize = std::min(kMatcherWindowSize, mLiveNotes.size());
   std::vector<AlignmentState> nextStates;
-  nextStates.reserve(mAlignmentStates.size() * kMatcherSearchAhead);
+  nextStates.reserve(mAlignmentStates.size() * 2);
   for (const AlignmentState& state : mAlignmentStates)
   {
-    const std::size_t searchStart = state.targetCursor > kMatcherSearchBehind
-      ? state.targetCursor - kMatcherSearchBehind : 0;
-    const std::size_t searchEnd = std::min(
-      mModel.targetNotes.size(), state.targetCursor + kMatcherSearchAhead);
-    for (std::size_t targetIndex = searchStart; targetIndex < searchEnd; ++targetIndex)
+    // Local alignment advances only to the next FULL note; global search handles resyncs.
+    const std::size_t targetIndex = mTargetCursor;
+    if (targetIndex < mModel.targetNotes.size() &&
+        targetIndex + 1 >= windowSize &&
+        mModel.targetNotes[targetIndex].pitch == event.data1)
     {
-      if (mModel.targetNotes[targetIndex].pitch != event.data1 ||
-          targetIndex + 1 < windowSize)
-        continue;
-
       const std::size_t targetStart = targetIndex + 1 - windowSize;
       const std::size_t liveStart = mLiveNotes.size() - windowSize;
       double cost = state.cost;
@@ -335,13 +397,16 @@ bool NeuralSequenceMatcher::Match(
       cost += TempoAdaptiveTimingCost(
         timingObservations, timingObservationCount);
       cost += static_cast<double>(targetIndex >= state.targetCursor
-        ? targetIndex - state.targetCursor : state.targetCursor - targetIndex) * 0.001;
+        ? targetIndex - state.targetCursor : state.targetCursor - targetIndex) *
+        kMatcherPositionPenaltyPerNote;
       AlignmentState next;
       next.targetCursor = targetIndex + 1;
       next.cost = cost;
-      next.matchedLiveCount = mLiveNotes.size();
+      next.matchedEventCount = mLiveEventCount;
+      next.matchedWindowSize = windowSize;
       nextStates.push_back(next);
     }
+
     AlignmentState skipped = state;
     skipped.cost += kMatcherGapPenalty;
     nextStates.push_back(skipped);
@@ -353,6 +418,10 @@ bool NeuralSequenceMatcher::Match(
     [](const AlignmentState& left, const AlignmentState& right) {
       return left.cost < right.cost;
     });
+  const auto bestCurrentMatch = std::find_if(
+    nextStates.begin(), nextStates.end(), [this](const AlignmentState& state) {
+      return state.matchedEventCount == mLiveEventCount;
+    });
   std::vector<AlignmentState> pruned;
   pruned.reserve(kMatcherBeamWidth);
   for (AlignmentState& state : nextStates)
@@ -360,41 +429,97 @@ bool NeuralSequenceMatcher::Match(
     const auto duplicate = std::find_if(pruned.begin(), pruned.end(),
       [&state](const AlignmentState& candidate) {
         return candidate.targetCursor == state.targetCursor &&
-          candidate.matchedLiveCount == state.matchedLiveCount;
+          candidate.matchedEventCount == state.matchedEventCount;
       });
     if (duplicate == pruned.end())
       pruned.push_back(state);
     if (pruned.size() == kMatcherBeamWidth)
       break;
   }
+  if (bestCurrentMatch != nextStates.end() &&
+      std::find_if(pruned.begin(), pruned.end(),
+        [&bestCurrentMatch](const AlignmentState& state) {
+          return state.targetCursor == bestCurrentMatch->targetCursor &&
+            state.matchedEventCount == bestCurrentMatch->matchedEventCount;
+        }) == pruned.end())
+  {
+    if (pruned.size() == kMatcherBeamWidth)
+      pruned.pop_back();
+    pruned.push_back(*bestCurrentMatch);
+  }
   mAlignmentStates = std::move(pruned);
 
   const AlignmentState* bestMatched = nullptr;
-  const AlignmentState* secondMatched = nullptr;
   for (const AlignmentState& state : mAlignmentStates)
   {
-    if (state.matchedLiveCount != mLiveNotes.size())
+    if (state.matchedEventCount != mLiveEventCount)
       continue;
     if (!bestMatched)
       bestMatched = &state;
-    else if (!secondMatched)
-    {
-      secondMatched = &state;
-      break;
-    }
   }
 
   if (!bestMatched)
-    return false;
+  {
+    if (mHasTrackedTargetPosition)
+      hasTrajectory = EstimateTrajectorySplitPoint(mTargetCursor, trajectorySplitPoint);
 
+    ++mUnreliableCount;
+    if (mUnreliableCount >= kReliabilitySuspicionCount)
+    {
+      if (!mGlobalSearchEnabled)
+      {
+        mUnreliableCount = 0;
+        return false;
+      }
+
+      std::size_t globalTargetIndex = 0;
+      double globalCost = 0.0;
+      if (FindGlobalMatch(mGlobalSearchNotes, globalTargetIndex, globalCost))
+      {
+        mTargetCursor = globalTargetIndex + 1;
+        mCandidateCursor = mTargetCursor;
+        mAlignmentStates = {
+          AlignmentState{
+            mTargetCursor, globalCost, mLiveEventCount, windowSize}};
+        mUnreliableCount = 0;
+        mHasTrackedTargetPosition = true;
+        hand = mModel.targetNotes[globalTargetIndex].hand;
+        hasTrajectory = EstimateTrajectorySplitPoint(
+          globalTargetIndex, trajectorySplitPoint);
+        return true;
+      }
+    }
+    return false;
+  }
+
+  const std::size_t bestTargetIndex = bestMatched->targetCursor - 1;
+  mCandidateCursor = bestMatched->targetCursor;
+  const TrainingHand bestHand = mModel.targetNotes[bestTargetIndex].hand;
+  hasTrajectory = EstimateTrajectorySplitPoint(bestTargetIndex, trajectorySplitPoint);
+  mHasTrackedTargetPosition = true;
   bool reliable = bestMatched->targetCursor > mTargetCursor;
-  if (secondMatched)
+  if (reliable)
   {
     const double bestAverage = bestMatched->cost /
-      static_cast<double>(bestMatched->matchedLiveCount);
-    const double secondAverage = secondMatched->cost /
-      static_cast<double>(secondMatched->matchedLiveCount);
-    reliable = reliable && secondAverage - bestAverage >= kReliabilityMargin;
+      static_cast<double>(bestMatched->matchedWindowSize);
+    for (const AlignmentState& state : mAlignmentStates)
+    {
+      if (&state == bestMatched ||
+          state.matchedEventCount != mLiveEventCount ||
+          state.targetCursor == 0)
+        continue;
+      const TrainingHand candidateHand =
+        mModel.targetNotes[state.targetCursor - 1].hand;
+      if (candidateHand == bestHand)
+        continue;
+      const double candidateAverage = state.cost /
+        static_cast<double>(state.matchedWindowSize);
+      if (candidateAverage - bestAverage < kReliabilityMargin)
+      {
+        reliable = false;
+        break;
+      }
+    }
   }
 
   if (reliable)
@@ -419,16 +544,21 @@ bool NeuralSequenceMatcher::Match(
     if (FindGlobalMatch(mGlobalSearchNotes, globalTargetIndex, globalCost))
     {
       mTargetCursor = globalTargetIndex + 1;
+      mCandidateCursor = mTargetCursor;
       mAlignmentStates = {
-        AlignmentState{mTargetCursor, globalCost, mLiveNotes.size()}};
+        AlignmentState{
+          mTargetCursor, globalCost, mLiveEventCount, windowSize}};
       mUnreliableCount = 0;
+      mHasTrackedTargetPosition = true;
       hand = mModel.targetNotes[globalTargetIndex].hand;
+      hasTrajectory = EstimateTrajectorySplitPoint(
+        globalTargetIndex, trajectorySplitPoint);
       return true;
     }
     return false;
   }
 
-  hand = mModel.targetNotes[bestMatched->targetCursor - 1].hand;
+  hand = bestHand;
   return true;
 }
 
@@ -442,6 +572,9 @@ NeuralInferenceWorker::~NeuralInferenceWorker()
   mStopRequested.store(true, std::memory_order_release);
   if (mThread.joinable())
     mThread.join();
+  mProgressLogStopRequested.store(true, std::memory_order_release);
+  if (mProgressLogThread.joinable())
+    mProgressLogThread.join();
 }
 
 bool NeuralInferenceWorker::RequestModelLoad(std::vector<std::uint8_t> modelBytes)
@@ -506,6 +639,33 @@ std::string NeuralInferenceWorker::ModelError() const
   return mModelError;
 }
 
+std::string NeuralInferenceWorker::ProgressLogPath() const
+{
+  std::lock_guard<std::mutex> lock(mProgressLogMutex);
+  return mProgressLogPath;
+}
+
+std::string NeuralInferenceWorker::ProgressLogError() const
+{
+  std::lock_guard<std::mutex> lock(mProgressLogMutex);
+  return mProgressLogError;
+}
+
+bool NeuralInferenceWorker::ProgressLogReady() const noexcept
+{
+  return mProgressLogReady.load(std::memory_order_acquire);
+}
+
+bool NeuralInferenceWorker::ProgressLogFailed() const noexcept
+{
+  return mProgressLogFailed.load(std::memory_order_acquire);
+}
+
+std::uint32_t NeuralInferenceWorker::DroppedProgressLogRecords() const noexcept
+{
+  return mDroppedProgressLogRecords.load(std::memory_order_relaxed);
+}
+
 std::uint32_t NeuralInferenceWorker::DroppedEvents() const noexcept
 {
   return mDroppedEvents.load(std::memory_order_relaxed);
@@ -518,6 +678,22 @@ std::uint32_t NeuralInferenceWorker::DroppedResults() const noexcept
 
 void NeuralInferenceWorker::Run() noexcept
 {
+#if INTELLISPLIT_NEURAL_PROGRESS_LOG_ENABLED
+  try
+  {
+    mProgressLogThread = std::thread(
+      &NeuralInferenceWorker::RunProgressLogger, this);
+  }
+  catch (const std::system_error&)
+  {
+    SetProgressLogError("Could not start the Neural progress log thread.");
+  }
+  catch (const std::bad_alloc&)
+  {
+    SetProgressLogError("Not enough memory to start the Neural progress log thread.");
+  }
+#endif
+
   WorkItem item;
   while (true)
   {
@@ -644,14 +820,17 @@ void NeuralInferenceWorker::ProcessWorkItem(const WorkItem& item)
   if (mModelStatus.load(std::memory_order_acquire) != NeuralModelStatus::Ready ||
       !mMatcher.IsReady())
   {
+    QueueProgressLogRecord(item, false, TrainingHand::Right);
     publishResult();
     return;
   }
 
   TrainingHand hand = TrainingHand::Right;
-  result.inferenceCompleted = mMatcher.Match(item.event, hand);
+  result.inferenceCompleted = mMatcher.Match(
+    item.event, hand, result.trajectorySplitPoint, result.hasTrajectory);
   result.classified = result.inferenceCompleted;
   result.hand = hand;
+  QueueProgressLogRecord(item, result.classified, result.hand);
   const bool resultQueued = publishResult();
   auto& assignments = mAssignedHands[item.event.channel][item.event.data1];
   if (result.classified && resultQueued &&
@@ -659,6 +838,168 @@ void NeuralInferenceWorker::ProcessWorkItem(const WorkItem& item)
   {
     assignments.push_back(result.hand);
   }
+}
+
+void NeuralInferenceWorker::QueueProgressLogRecord(
+  const WorkItem& item,
+  bool classified,
+  TrainingHand hand) noexcept
+{
+#if INTELLISPLIT_NEURAL_PROGRESS_LOG_ENABLED
+  if (mProgressLogFailed.load(std::memory_order_acquire))
+    return;
+
+  ProgressLogRecord record;
+  record.requestId = item.requestId;
+  record.sessionId = item.event.sessionId;
+  record.sampleTime = item.event.sampleTime;
+  record.sampleRate = item.event.sampleRate > 0.0
+    ? item.event.sampleRate : mSampleRate;
+  record.channel = item.event.channel;
+  record.pitch = item.event.data1;
+  record.hand = hand;
+  record.candidateCursor = mMatcher.CandidateCursor();
+  record.trackedCursor = mMatcher.TargetCursor();
+  record.targetNoteCount = mMatcher.TargetNoteCount();
+  record.classified = classified;
+  if (!mProgressLogQueue.TryPush(record))
+    mDroppedProgressLogRecords.fetch_add(1, std::memory_order_relaxed);
+#else
+  static_cast<void>(item);
+  static_cast<void>(classified);
+  static_cast<void>(hand);
+#endif
+}
+
+void NeuralInferenceWorker::RunProgressLogger() noexcept
+{
+#if INTELLISPLIT_NEURAL_PROGRESS_LOG_ENABLED
+  std::filesystem::path logPath;
+  try
+  {
+    const auto timestamp = std::chrono::duration_cast<std::chrono::milliseconds>(
+      std::chrono::system_clock::now().time_since_epoch()).count();
+    const std::uint32_t instance =
+      gProgressLogInstance.fetch_add(1, std::memory_order_relaxed);
+    const std::string fileName = "IntelliSplit_NeuralProgress_" +
+      std::to_string(timestamp) + "_" + std::to_string(instance) + ".csv";
+    logPath = std::filesystem::temp_directory_path() / fileName;
+  }
+  catch (const std::filesystem::filesystem_error&)
+  {
+    SetProgressLogError("Could not resolve the system temporary directory.");
+    return;
+  }
+  catch (const std::bad_alloc&)
+  {
+    SetProgressLogError("Not enough memory to initialize the Neural progress log.");
+    return;
+  }
+
+  try
+  {
+    std::lock_guard<std::mutex> lock(mProgressLogMutex);
+    mProgressLogPath = logPath.u8string();
+  }
+  catch (const std::bad_alloc&)
+  {
+    SetProgressLogError("Not enough memory to store the Neural progress log path.");
+    return;
+  }
+
+  std::ofstream output(logPath, std::ios::out | std::ios::trunc);
+  if (!output)
+  {
+    SetProgressLogError("Could not create the Neural progress CSV.");
+    return;
+  }
+  output.imbue(std::locale::classic());
+  output << "request_id,session_id,sample_time,sample_time_ms,channel,pitch,"
+    "classified,hand,candidate_cursor,candidate_percent,tracked_cursor,"
+    "tracked_percent,cursor_delta,progress_delta_percent,anomalous_jump,total_notes\n";
+  output.flush();
+  if (!output)
+  {
+    SetProgressLogError("Could not write the Neural progress CSV header.");
+    return;
+  }
+  mProgressLogReady.store(true, std::memory_order_release);
+
+  std::uint32_t previousSessionId = 0;
+  std::size_t previousCursor = 0;
+  double previousPercent = 0.0;
+  bool hasPreviousRecord = false;
+  const auto progressPercent = [](std::size_t cursor, std::size_t total) {
+    if (total == 0)
+      return 0.0;
+    return static_cast<double>(std::min(cursor, total)) * 100.0 /
+      static_cast<double>(total);
+  };
+
+  while (true)
+  {
+    ProgressLogRecord record;
+    bool processedRecord = false;
+    while (mProgressLogQueue.TryPop(record))
+    {
+      if (!hasPreviousRecord || record.sessionId != previousSessionId)
+      {
+        previousSessionId = record.sessionId;
+        previousCursor = 0;
+        previousPercent = 0.0;
+        hasPreviousRecord = true;
+      }
+
+      const std::int64_t cursorDelta =
+        static_cast<std::int64_t>(record.candidateCursor) -
+        static_cast<std::int64_t>(previousCursor);
+      const double candidatePercent =
+        progressPercent(record.candidateCursor, record.targetNoteCount);
+      const double trackedPercent =
+        progressPercent(record.trackedCursor, record.targetNoteCount);
+      const double progressDelta = candidatePercent - previousPercent;
+      const double eventTimeMilliseconds = record.sampleRate > 0.0
+        ? static_cast<double>(record.sampleTime) * 1000.0 / record.sampleRate
+        : 0.0;
+      const char* hand = !record.classified
+        ? "-" : record.hand == TrainingHand::Left ? "LEFT" : "RIGHT";
+
+      output << record.requestId << ',' << record.sessionId << ','
+        << record.sampleTime << ',' << std::fixed << std::setprecision(3)
+        << eventTimeMilliseconds << ',' << static_cast<unsigned>(record.channel)
+        << ',' << static_cast<unsigned>(record.pitch) << ','
+        << (record.classified ? 1 : 0) << ',' << hand << ','
+        << record.candidateCursor << ',' << candidatePercent << ','
+        << record.trackedCursor << ',' << trackedPercent << ','
+        << cursorDelta << ',' << progressDelta << ','
+        << ((cursorDelta > 1 || cursorDelta < 0) ? 1 : 0) << ','
+        << record.targetNoteCount << '\n';
+      output.flush();
+      if (!output)
+      {
+        SetProgressLogError("Writing the Neural progress CSV failed.");
+        mProgressLogReady.store(false, std::memory_order_release);
+        return;
+      }
+
+      previousCursor = record.candidateCursor;
+      previousPercent = candidatePercent;
+      processedRecord = true;
+    }
+
+    if (mProgressLogStopRequested.load(std::memory_order_acquire))
+      return;
+    if (!processedRecord)
+      std::this_thread::sleep_for(std::chrono::milliseconds(1));
+  }
+#endif
+}
+
+void NeuralInferenceWorker::SetProgressLogError(const std::string& error)
+{
+  std::lock_guard<std::mutex> lock(mProgressLogMutex);
+  mProgressLogError = error;
+  mProgressLogFailed.store(true, std::memory_order_release);
 }
 
 void NeuralInferenceWorker::SetModelError(const std::string& error)

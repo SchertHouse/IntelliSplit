@@ -17,6 +17,7 @@ struct IBarGraphSnapshot
   std::array<float, N_BAR> bothHandLevels{};
   float markerPosition = 0.0f;
   bool neuralMode = false;
+  bool neuralInterpolating = false;
 };
 
 template <std::size_t N_BAR>
@@ -46,7 +47,9 @@ public:
     const IColor rightHandColor(255, 235, 105, 154);
     const IColor bothHandsColor(255, 80, 230, 120);
     const IColor markerOutline(255, 13, 19, 23);
-    const IColor markerColor(255, 54, 226, 218);
+    const IColor markerColor = mNeuralMode && mNeuralInterpolating
+      ? IColor(255, 255, 55, 55)
+      : IColor(255, 54, 226, 218);
     const float barWidth = mRECT.W() / static_cast<float>(numBars);
     const float markerHeight = 18.f;
     const float barTop = mRECT.T + (mNeuralMode ? 12.f : 0.f);
@@ -172,7 +175,8 @@ public:
       mRightHandLevels == snapshot.rightHandLevels &&
       mBothHandLevels == snapshot.bothHandLevels &&
       mMarkerPos == markerPosition &&
-      mNeuralMode == snapshot.neuralMode)
+      mNeuralMode == snapshot.neuralMode &&
+      mNeuralInterpolating == snapshot.neuralInterpolating)
       return;
 
     mLevels = snapshot.levels;
@@ -181,6 +185,7 @@ public:
     mBothHandLevels = snapshot.bothHandLevels;
     mMarkerPos = markerPosition;
     mNeuralMode = snapshot.neuralMode;
+    mNeuralInterpolating = snapshot.neuralInterpolating;
     SetDirty(false);
   }
 
@@ -203,4 +208,5 @@ private:
   std::array<float, N_BAR> mBothHandLevels{};
   float mMarkerPos = 0.0f;
   bool mNeuralMode = false;
+  bool mNeuralInterpolating = false;
 };

@@ -42,6 +42,7 @@ Il codice del progetto usa C++17 su Windows, macOS e iOS; le direttive `IPLUG_DS
 - `MidiFeatureExtractor.cpp`
 - `MidiTrainingDatasetWorker.h/.cpp`
 - `NeuralInferenceWorker.h/.cpp`
+- `NeuralSplitCursor.h`
 - `tests/SplitAlgorithmTests.cpp`
 - `tests/MidiTrainingCaptureTests.cpp`
 - `tests/MidiFeatureExtractorTests.cpp`
@@ -62,7 +63,7 @@ Il codice del progetto usa C++17 su Windows, macOS e iOS; le direttive `IPLUG_DS
 - `docs/`
 
 ## Algoritmo
-Ogni numero di nota MIDI possiede un valore di attività nella strategia attiva. La Note On lo imposta a 1; le note rilasciate vengono attenuate in base a Smooth. Il selettore runtime sceglie tra `DynamicSplitAlgorithm`, `SmoothedDynamicSplitAlgorithm` e `Neural`; quest'ultimo allinea le note al modello sequenziale fuori dal callback e le instrada dopo la latenza configurabile, usando la strategia tradizionale selezionata come fallback.
+Ogni numero di nota MIDI possiede un valore di attività nella strategia attiva. La Note On lo imposta a 1; le note rilasciate vengono attenuate in base a Smooth. Il selettore runtime sceglie tra `DynamicSplitAlgorithm`, `SmoothedDynamicSplitAlgorithm` e `Neural`; quest'ultimo allinea le note al modello sequenziale fuori dal callback e le instrada dopo la latenza configurabile. Quando il matching è incerto, `NeuralSplitCursor` interpola tra i riferimenti LEFT/RIGHT e assegna le note in base al lato del cursore, applicando `RESIST.` anche all'algoritmo.
 
 La UI esporta e importa tutti i parametri tramite file `.isplitpreset` versionati.
 
@@ -90,7 +91,7 @@ L'acquisizione supervisionata intercetta Note On/Off e CC64 nel callback e li in
 
 Il contratto feature v2 (`MidiFeatureExtractor`) genera 404 valori per ogni Note On: 388 feature contestuali e 8 intervalli relativi più 8 tempi d'onset della sequenza. L'ordine esatto è replicato in `ml/feature_contract.py`. Il worker di training integrato produce il modello sequenziale nativo consumato da `NeuralInferenceWorker`.
 
-`NeuralInferenceWorker` carica e confronta il modello sequenziale nativo fuori dal callback audio; il routing Neural usa una coda a latenza e la strategia Traditional come fallback. I preset v2 includono i parametri e il modello sequenziale.
+`NeuralInferenceWorker` carica e confronta il modello sequenziale nativo fuori dal callback audio; il routing Neural usa una coda a latenza e l'interpolazione del cursore come percorso per risultati incerti o scaduti. I preset v2 includono i parametri e il modello sequenziale.
 
 Le Note On con velocity pari a zero vengono trattate come Note Off. I rischi noti includono le note duplicate, il routing che può cambiare alla Note Off, la mancanza di transposizione nella poly pressure e le transposizioni fuori intervallo.
 

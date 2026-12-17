@@ -20,6 +20,8 @@ struct NeuralInferenceResult
   TrainingHand hand = TrainingHand::Right;
   bool inferenceCompleted = false;
   bool classified = false;
+  float trajectorySplitPoint = 0.0f;
+  bool hasTrajectory = false;
 };
 
 enum class NeuralModelStatus : std::uint8_t
@@ -47,6 +49,11 @@ public:
   bool TryPopResult(NeuralInferenceResult& result) noexcept;
   NeuralModelStatus ModelStatus() const noexcept;
   std::string ModelError() const;
+  std::string ProgressLogPath() const;
+  std::string ProgressLogError() const;
+  bool ProgressLogReady() const noexcept;
+  bool ProgressLogFailed() const noexcept;
+  std::uint32_t DroppedProgressLogRecords() const noexcept;
   std::uint32_t DroppedEvents() const noexcept;
   std::uint32_t DroppedResults() const noexcept;
 
@@ -55,6 +62,21 @@ private:
   {
     MidiTrainingEvent event;
     std::uint32_t requestId = 0;
+  };
+
+  struct ProgressLogRecord
+  {
+    std::uint32_t requestId = 0;
+    std::uint32_t sessionId = 0;
+    std::uint64_t sampleTime = 0;
+    double sampleRate = 48000.0;
+    std::uint8_t channel = 0;
+    std::uint8_t pitch = 0;
+    TrainingHand hand = TrainingHand::Right;
+    std::size_t candidateCursor = 0;
+    std::size_t trackedCursor = 0;
+    std::size_t targetNoteCount = 0;
+    bool classified = false;
   };
 
   static constexpr std::size_t kMaxTrackedAssignmentsPerNote = 64;
@@ -94,12 +116,16 @@ private:
   };
 
   void Run() noexcept;
+  void RunProgressLogger() noexcept;
   bool LoadPendingModel();
+  void QueueProgressLogRecord(const WorkItem& item, bool classified, TrainingHand hand) noexcept;
+  void SetProgressLogError(const std::string& error);
   void ProcessWorkItem(const WorkItem& item);
   void SetModelError(const std::string& error);
 
   SpscQueue<WorkItem, 4096> mWorkQueue;
   SpscQueue<NeuralInferenceResult, 4096> mResultQueue;
+  SpscQueue<ProgressLogRecord, 4096> mProgressLogQueue;
   NeuralSequenceMatcher mMatcher;
   std::array<std::array<std::vector<TrainingHand>, kMidiNoteCount>, 16> mAssignedHands;
   mutable std::mutex mModelMutex;
@@ -110,10 +136,18 @@ private:
   std::atomic<NeuralModelStatus> mModelStatus{NeuralModelStatus::Empty};
   std::atomic<std::uint32_t> mDroppedEvents{0};
   std::atomic<std::uint32_t> mDroppedResults{0};
+  std::atomic<std::uint32_t> mDroppedProgressLogRecords{0};
+  std::atomic<bool> mProgressLogReady{false};
+  std::atomic<bool> mProgressLogFailed{false};
+  std::atomic<bool> mProgressLogStopRequested{false};
   std::atomic<std::uint32_t> mResyncMilliseconds{3000};
   std::atomic<bool> mGlobalSearchEnabled{true};
   std::atomic<bool> mStopRequested{false};
+  mutable std::mutex mProgressLogMutex;
+  std::string mProgressLogPath;
+  std::string mProgressLogError;
   std::thread mThread;
+  std::thread mProgressLogThread;
   std::uint32_t mLastSessionId = 0;
   double mSampleRate = 48000.0;
   bool mHasSession = false;

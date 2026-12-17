@@ -2,6 +2,7 @@
 #define PLUG_MFR "SchertHouse"
 #define PLUG_VERSION_HEX 0x00010000
 #define PLUG_VERSION_STR "1.0.0"
+#define INTELLISPLIT_NEURAL_PROGRESS_LOG_ENABLED 1 // Set to 0 to disable the Neural progress CSV.
 #define PLUG_UNIQUE_ID 'julR'
 #define PLUG_MFR_ID 'Acme'
 #define PLUG_URL_STR "https://iplug2.github.io"

@@ -10,7 +10,7 @@
 - trasferimento sicuro degli snapshot DSP alla UI;
 - tempistica del reset.
 
-Converte i parametri iPlug2 in `SplitParameters`, inoltra gli eventi di nota all'algoritmo e traduce `HandAssignment` negli invii MIDI e nei canali configurati.
+Converte i parametri iPlug2 in `SplitParameters`; in Dynamic/Smooth inoltra gli eventi all'algoritmo, mentre Neural usa matcher e cursore interpolato. Traduce la mano risultante negli invii MIDI e nei canali configurati.
 `ProcessMidiMsg` inoltra Note On, Note Off e CC64 all'acquisizione supervisionata; quando una mano è selezionata per l'acquisizione, le note e il sustain sono instradati direttamente al relativo canale d'uscita.
 
 ### Acquisizione per addestramento
@@ -20,11 +20,11 @@ La UI offre acquisizione RIGHT/LEFT/FULL, pausa/ripresa, stop, export CSV e cari
 
 `MidiTrainingDatasetWorker` drena la coda su un thread dedicato. Mantiene due template sequenziali RIGHT/LEFT e una sequenza FULL acquisita suonando il brano completo. Il pulsante TRAIN allinea il FULL alle due sequenze, assegna a ogni Note On la mano corrispondente e serializza un modello binario `NeuralSequenceModel`. Il modello viene caricato tramite `NeuralInferenceWorker` e salvato negli stati/preset iPlug2 e nei file `.isplitpreset` insieme ai parametri.
 
-`NeuralSequenceMatcher` conserva la sequenza FULL etichettata e confronta le finestre locali del playback con il modello. Il training normalizza il tempo per sessione, ordina le note simultanee per pitch e usa un beam search globale con gap. Il playback usa lo stesso criterio di sequenza locale e può recuperare dopo una nota ambigua; se il matching fallisce, il routing usa il fallback tradizionale.
+`NeuralSequenceMatcher` conserva la sequenza FULL etichettata e confronta le finestre locali del playback con il modello. Il training normalizza il tempo per sessione e mantiene l'ordine acquisito nei pareggi temporali. Il playback avanza solo alla prossima nota FULL attesa; le note non corrispondenti restano incerte invece di provocare salti locali. Quando GLOBAL è attivo, dopo più eventi non allineati può recuperare tramite una ricerca su finestra. Il matcher restituisce anche una stima del confine futuro dai prossimi punti LEFT/RIGHT. Se la nota è classificata con certezza, `NeuralSplitCursor` aggiorna immediatamente il confine dagli ultimi riferimenti LEFT/RIGHT; durante l'incertezza segue la traiettoria con `RESIST.` e assegna la nota in base al cursore effettivo.
 
 Il modello sequenziale è un formato binario dedicato. I modelli Neural precedenti basati sulle feature v1/v2 non sono compatibili.
 
-`NeuralInferenceWorker` consuma gli eventi MIDI fuori dal callback audio e restituisce le classificazioni in una coda SPSC. Le note accodate in `IntelliSplit` vengono instradate alla scadenza configurabile (0-100 ms); il LED UI segnala brevemente in rosso le scadenze mancate.
+`NeuralInferenceWorker` consuma gli eventi MIDI fuori dal callback audio e restituisce le classificazioni in una coda SPSC. Le note accodate in `IntelliSplit` vengono instradate alla scadenza configurabile (0-100 ms); in assenza di una classificazione il routing interpola sul DSP, usando il cursore anche per decidere la mano.
 
 ### Algoritmi di divisione
 `ISplitAlgorithm` definisce l'interfaccia indipendente dal framework per Note On/Off, evoluzione dell'attività, reset, punto di divisione e lettura dell'attività per il grafico.
@@ -36,7 +36,7 @@ Il modello sequenziale è un formato binario dedicato. I modelli Neural preceden
 Per aggiungere una strategia, si implementa `ISplitAlgorithm`, la si registra nell'array delle istanze in `IntelliSplit` e nell'enum visualizzato dal selettore. Parametri, routing MIDI e UI restano disaccoppiati dalla logica dell'algoritmo.
 
 ### IBarGraphControl
-Il controllo possiede una copia UI dell'attività e ridisegna 128 barre più un marcatore della divisione. Nelle modalità tradizionali mostra l'attività dell'algoritmo e il marcatore dello split; in Neural nasconde il marcatore e usa envelope visivi separati per le note instradate a sinistra/destra, con decadimento di 10 secondi. Il DSP pubblica uno snapshot attraverso campi atomici lock-free; `OnIdle`, sul thread principale, lo invia al controllo con `SendControlMsgFromDelegate`. Il controllo non legge direttamente l'algoritmo.
+Il controllo possiede una copia UI dell'attività e ridisegna 128 barre più un marcatore della divisione. Nelle modalità tradizionali mostra l'attività dell'algoritmo e il marcatore dello split; in Neural mostra envelope separati per le note LEFT/RIGHT con decadimento di 10 secondi. Il marcatore è rosso durante l'interpolazione e ciano altrimenti. Il DSP pubblica uno snapshot attraverso campi atomici lock-free; `OnIdle`, sul thread principale, lo invia al controllo con `SendControlMsgFromDelegate`. Il controllo non legge direttamente l'algoritmo.
 
 ### ThreadSafeVector
 `ThreadSafeVector` memorizza le assegnazioni attive alle mani (`left`, `right`) usate dal routing MIDI. Ogni operazione è protetta da mutex.
@@ -53,7 +53,7 @@ Il flusso di routing ordinario resta:
 Flusso aggiuntivo:
 - `ProcessBlock` richiama periodicamente `ISplitAlgorithm::Evolve` per il decadimento.
 - In modalità Neural Note On/Off passano per una coda audio a capacità fissa e vengono emesse con la latenza configurata; la feature extraction e l'inferenza restano fuori dal thread audio.
-- La strategia Dynamic o Smooth Dynamic selezionata resta attiva come fallback e riceve comunque gli eventi per mantenere aggiornato il proprio stato.
+- Risultati incerti, mancanti o fuori tempo vengono instradati dal cursore interpolato sul DSP; `RESIST.` limita il passo del cursore e quindi influenza anche la mano assegnata. I risultati certi aggiornano invece il confine immediatamente, senza frizione.
 - Una Note Off avvia la temporizzazione dell'inattività.
 - ProcessBlock ripristina il punto di divisione a `Init.Split` dopo l'assenza di note attive e trascorso il ritardo di reset.
 - Gli eventi UI possono inviare All Notes Off e aggiornare lo stato condiviso dei parametri.
@@ -67,7 +67,7 @@ Il grafico non è un normale controllo parametro; è collegato con il tag `kBarG
 ## Stato
 Lo stato DSP include:
 - ciascun algoritmo registrato: attività, punto di divisione, note tenute/rilasciate e stato di assegnazione specifico
-- `IntelliSplit`: vettori delle note attive per il routing, mappatura dal canale di ingresso all'ultima nota e temporizzazione del reset
+- `IntelliSplit`: vettori delle note attive per il routing, cursore Neural e suoi riferimenti LEFT/RIGHT, temporizzazione del reset
 - `MidiTrainingCapture`: stato atomico della sessione e coda SPSC preallocata per gli eventi etichettati
 - `MidiTrainingDatasetWorker`: thread consumatore, template RIGHT/LEFT, sequenza FULL e contatori atomici
 - `NeuralInferenceWorker`: coda eventi/risultati SPSC, matcher sequenziale e stato di caricamento modello

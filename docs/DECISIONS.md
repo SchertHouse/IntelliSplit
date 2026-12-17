@@ -47,7 +47,7 @@
 ### Decisione: Modello Neural sequenziale nativo
 **Stato:** Implementata.
 **Motivazione:** mantenere il matching Neural basato sul modello sequenziale generato dal plug-in, senza dipendenze runtime esterne né elaborazione nel callback audio.
-**Implicazioni:** il modello sequenziale versionato viene caricato dal worker asincrono e confrontato con gli eventi MIDI in ingresso. Il routing Neural mantiene la latenza configurabile e il fallback alla strategia tradizionale.
+**Implicazioni:** il modello sequenziale versionato viene caricato dal worker asincrono e confrontato con gli eventi MIDI in ingresso. Il routing Neural mantiene la latenza configurabile; una classificazione certa aggiorna immediatamente il confine LEFT/RIGHT, mentre in caso di incertezza o timeout `NeuralSplitCursor` interpola con la frizione di `RESIST.` e decide la mano usando il cursore effettivo.
 
 ## Decisioni proposte
 

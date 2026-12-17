@@ -19,7 +19,14 @@ public:
   void SetGlobalSearchEnabled(bool enabled) noexcept;
   void ObserveEvent(const MidiTrainingEvent& event) noexcept;
   bool IsReady() const noexcept;
-  bool Match(const MidiTrainingEvent& event, TrainingHand& hand) noexcept;
+  std::size_t CandidateCursor() const noexcept { return mCandidateCursor; }
+  std::size_t TargetCursor() const noexcept { return mTargetCursor; }
+  std::size_t TargetNoteCount() const noexcept { return mModel.targetNotes.size(); }
+  bool Match(
+    const MidiTrainingEvent& event,
+    TrainingHand& hand,
+    float& trajectorySplitPoint,
+    bool& hasTrajectory) noexcept;
 
 private:
   struct LiveNote
@@ -33,24 +40,31 @@ private:
   {
     std::size_t targetCursor = 0;
     double cost = 0.0;
-    std::size_t matchedLiveCount = 0;
+    std::size_t matchedEventCount = 0;
+    std::size_t matchedWindowSize = 0;
   };
 
   bool FindGlobalMatch(
     const std::vector<LiveNote>& notes,
     std::size_t& targetIndex,
     double& cost) const noexcept;
+  bool EstimateTrajectorySplitPoint(
+    std::size_t targetIndex,
+    float& splitPoint) const noexcept;
 
   NeuralSequenceModel mModel;
   std::vector<LiveNote> mLiveNotes;
   std::vector<LiveNote> mGlobalSearchNotes;
   std::vector<AlignmentState> mAlignmentStates;
+  std::size_t mLiveEventCount = 0;
   std::uint64_t mLastEventSampleTime = 0;
   bool mHasLastEventSampleTime = false;
   double mResyncMilliseconds = 3000.0;
   bool mGlobalSearchEnabled = true;
   std::size_t mTargetCursor = 0;
+  std::size_t mCandidateCursor = 0;
   std::size_t mUnreliableCount = 0;
+  bool mHasTrackedTargetPosition = false;
   double mSampleRate = 48000.0;
 };
 }
