@@ -397,6 +397,7 @@
     <ClCompile Include="..\..\iPlug2\IPlug\VST3\IPlugVST3.cpp" />
     <ClCompile Include="..\..\iPlug2\IPlug\VST3\IPlugVST3_ProcessorBase.cpp" />
     <ClCompile Include="..\IntelliSplit.cpp" />
+    <ClCompile Include="..\IntelliSplitState.cpp" />
     <ClCompile Include="..\SplitAlgorithm.cpp" />
     <ClCompile Include="..\SmoothedDynamicSplitAlgorithm.cpp" />
     <ClCompile Include="..\MidiTrainingCapture.cpp" />

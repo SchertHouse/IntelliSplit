@@ -32,6 +32,7 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 
 ## Struttura delle cartelle
 - `IntelliSplit.cpp`: costruttore del plug-in, disposizione UI, callback DSP e routing MIDI.
+- `IntelliSplitState.cpp`: serializzazione dello stato host e lettura/scrittura dei preset.
 - `IntelliSplit.h`: stato del plug-in e ID dei parametri.
 - `SplitAlgorithm.h/.cpp`: interfaccia e implementazione originale `DynamicSplitAlgorithm`, indipendente da iPlug2.
 - `SmoothedDynamicSplitAlgorithm.h/.cpp`: implementazione separata della variante Smooth basata sull'algoritmo originale.
@@ -46,8 +47,8 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 - `tests/NeuralInferenceWorkerTests.cpp`: verifica del matching sequenziale asincrono.
 - `tests/NeuralSplitCursorTests.cpp`: verifica dell'interpolazione, dell'assegnazione LEFT/RIGHT e della resistenza.
 - `IBarGraphControl.h`: controllo personalizzato per visualizzare attività e divisione.
-- `ThreadSafeVector.h`: archivio protetto da mutex delle note instradate alle mani.
-- `Utils.h`: funzioni di smoothing e tempo.
+- `MidiRoutingLedger.h`: archivio FIFO preallocato delle destinazioni MIDI, senza lock nel percorso DSP.
+- `Utils.h`: funzioni di smoothing.
 - `config.h`: metadati iPlug2 del plug-in e costanti di rendering/UI.
 - `projects/`: progetti Visual Studio e Xcode.
 - `config/`: proprietà di build Windows e macOS.
@@ -63,7 +64,7 @@ AUv3 non è lo stesso target di AUv2; lo stato di ogni build deve essere verific
 - `NeuralInferenceWorker`: esegue matching asincrono e restituisce RIGHT/LEFT quando la finestra locale coincide con la sequenza FULL.
 - `IntelliSplit`: in modalità Neural ritarda Note On/Off secondo la manopola e instrada gli eventi senza classificazione tramite il cursore interpolato, mai tramite Dynamic/Smooth Dynamic.
 - `ISplitAlgorithm`: API sostituibile; `DynamicSplitAlgorithm` è la strategia predefinita, `SmoothedDynamicSplitAlgorithm` è selezionabile a runtime e limita i movimenti bruschi del centro.
-- `ThreadSafeVector<uint8_t>`: tiene traccia delle note assegnate a sinistra/destra per il routing.
+- `MidiRoutingLedger`: tiene traccia delle note instradate a sinistra/destra e dei relativi canali/pitch per i Note Off.
 - `IBarGraphControl<N_KEY>`: mostra l'attività della tastiera e il marcatore della divisione.
 - `Utils`: calcola un decadimento di tipo esponenziale.
 

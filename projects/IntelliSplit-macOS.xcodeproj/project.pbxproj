@@ -50,6 +50,13 @@
 		4F3862F12014BBEC0009F402 /* IntelliSplit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4F3862ED2014BBEC0009F402 /* IntelliSplit.cpp */; };
 		4F3862F22014BBEC0009F402 /* IntelliSplit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4F3862ED2014BBEC0009F402 /* IntelliSplit.cpp */; };
 		4F3862F32014BBEC0009F402 /* IntelliSplit.cpp in Sources */ = {isa = PBXBuildFile; fileRef = 4F3862ED2014BBEC0009F402 /* IntelliSplit.cpp */; };
+		A18000000000000000000002 /* IntelliSplitState.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A18000000000000000000001 /* IntelliSplitState.cpp */; };
+		A18000000000000000000003 /* IntelliSplitState.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A18000000000000000000001 /* IntelliSplitState.cpp */; };
+		A18000000000000000000004 /* IntelliSplitState.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A18000000000000000000001 /* IntelliSplitState.cpp */; };
+		A18000000000000000000005 /* IntelliSplitState.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A18000000000000000000001 /* IntelliSplitState.cpp */; };
+		A18000000000000000000006 /* IntelliSplitState.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A18000000000000000000001 /* IntelliSplitState.cpp */; };
+		A18000000000000000000007 /* IntelliSplitState.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A18000000000000000000001 /* IntelliSplitState.cpp */; };
+		A18000000000000000000008 /* IntelliSplitState.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A18000000000000000000001 /* IntelliSplitState.cpp */; };
 		A11000000000000000000002 /* SplitAlgorithm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000001 /* SplitAlgorithm.cpp */; };
 		A11000000000000000000003 /* SplitAlgorithm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000001 /* SplitAlgorithm.cpp */; };
 		A11000000000000000000004 /* SplitAlgorithm.cpp in Sources */ = {isa = PBXBuildFile; fileRef = A11000000000000000000001 /* SplitAlgorithm.cpp */; };
@@ -416,6 +423,7 @@
 		4F35DEAC207E5C5A00867D8F /* IPlugPluginBase.h */ = {isa = PBXFileReference; fileEncoding = 4; indentWidth = 2; lastKnownFileType = sourcecode.c.h; name = IPlugPluginBase.h; path = ../../iPlug2/IPlug/IPlugPluginBase.h; sourceTree = "<group>"; tabWidth = 2; };
 		4F3862ED2014BBEC0009F402 /* IntelliSplit.cpp */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.cpp.cpp; name = IntelliSplit.cpp; path = ../IntelliSplit.cpp; sourceTree = "<group>"; };
 		4F3862EE2014BBEC0009F402 /* IntelliSplit.h */ = {isa = PBXFileReference; fileEncoding = 4; lastKnownFileType = sourcecode.c.h; name = IntelliSplit.h; path = ../IntelliSplit.h; sourceTree = "<group>"; };
+		A18000000000000000000001 /* IntelliSplitState.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../IntelliSplitState.cpp; sourceTree = "<group>"; };
 		A11000000000000000000001 /* SplitAlgorithm.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../SplitAlgorithm.cpp; sourceTree = "<group>"; };
 		A11000000000000000000009 /* SplitAlgorithm.h */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.c.h; path = ../SplitAlgorithm.h; sourceTree = "<group>"; };
 		A12000000000000000000001 /* SmoothedDynamicSplitAlgorithm.cpp */ = {isa = PBXFileReference; lastKnownFileType = sourcecode.cpp.cpp; path = ../SmoothedDynamicSplitAlgorithm.cpp; sourceTree = "<group>"; };
@@ -798,6 +806,7 @@
 				52FBBED30D0CF143001C8B8A /* config.h */,
 				4F3862EE2014BBEC0009F402 /* IntelliSplit.h */,
 				4F3862ED2014BBEC0009F402 /* IntelliSplit.cpp */,
+				A18000000000000000000001 /* IntelliSplitState.cpp */,
 				A11000000000000000000009 /* SplitAlgorithm.h */,
 				A11000000000000000000001 /* SplitAlgorithm.cpp */,
 				A12000000000000000000009 /* SmoothedDynamicSplitAlgorithm.h */,
@@ -2040,6 +2049,7 @@
 				4F8C10E120BA2796006320CD /* IGraphicsEditorDelegate.cpp in Sources */,
 				4F6369DE20A464BB0022C370 /* IGraphicsNanoVG_src.m in Sources */,
 				4F8D9707209EF5AC006E2A11 /* IntelliSplit.cpp in Sources */,
+				A18000000000000000000002 /* IntelliSplitState.cpp in Sources */,
 				A11000000000000000000002 /* SplitAlgorithm.cpp in Sources */,
 				A12000000000000000000002 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000002 /* MidiTrainingCapture.cpp in Sources */,
@@ -2087,6 +2097,7 @@
 				4F78D95C13B63BA50032E0F3 /* IPlugParameter.cpp in Sources */,
 				4FB1F58C20E4B006004157C8 /* IGraphicsMac.mm in Sources */,
 				4F3862F22014BBEC0009F402 /* IntelliSplit.cpp in Sources */,
+				A18000000000000000000003 /* IntelliSplitState.cpp in Sources */,
 				A11000000000000000000003 /* SplitAlgorithm.cpp in Sources */,
 				A12000000000000000000003 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000003 /* MidiTrainingCapture.cpp in Sources */,
@@ -2127,6 +2138,7 @@
 				4F3EE1DC231438D000004786 /* IControls.cpp in Sources */,
 				4F3EE1DD231438D000004786 /* IGraphicsMac.mm in Sources */,
 				4F3EE1DE231438D000004786 /* IntelliSplit.cpp in Sources */,
+				A18000000000000000000004 /* IntelliSplitState.cpp in Sources */,
 				A11000000000000000000004 /* SplitAlgorithm.cpp in Sources */,
 				A12000000000000000000004 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000004 /* MidiTrainingCapture.cpp in Sources */,
@@ -2150,6 +2162,7 @@
 				4F78BE1422E7406D00AD537E /* IntelliSplit.h in Sources */,
 				4F0D965C23099F6900BFDED0 /* IPlugProcessor.cpp in Sources */,
 				4F78BE1522E7406D00AD537E /* IntelliSplit.cpp in Sources */,
+				A18000000000000000000005 /* IntelliSplitState.cpp in Sources */,
 				A11000000000000000000005 /* SplitAlgorithm.cpp in Sources */,
 				A12000000000000000000005 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000005 /* MidiTrainingCapture.cpp in Sources */,
@@ -2185,6 +2198,7 @@
 				4FDAC0EC207D76C600299363 /* IPlugTimer.cpp in Sources */,
 				B8E22A0C220268C4007CBF4C /* IPlugVST3_ProcessorBase.cpp in Sources */,
 				4F3862F12014BBEC0009F402 /* IntelliSplit.cpp in Sources */,
+				A18000000000000000000006 /* IntelliSplitState.cpp in Sources */,
 				A11000000000000000000006 /* SplitAlgorithm.cpp in Sources */,
 				A12000000000000000000006 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000006 /* MidiTrainingCapture.cpp in Sources */,
@@ -2258,6 +2272,7 @@
 				4F0848292015129A00F9E881 /* IPlugAAX_Parameters.cpp in Sources */,
 				4FB1F59420E4B014004157C8 /* IGraphicsMac_view.mm in Sources */,
 				4F3862F32014BBEC0009F402 /* IntelliSplit.cpp in Sources */,
+				A18000000000000000000007 /* IntelliSplitState.cpp in Sources */,
 				A11000000000000000000007 /* SplitAlgorithm.cpp in Sources */,
 				A12000000000000000000007 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000007 /* MidiTrainingCapture.cpp in Sources */,
@@ -2304,6 +2319,7 @@
 				4F63696D20A463090022C370 /* IControls.cpp in Sources */,
 				4FB1F58920E4B004004157C8 /* IGraphicsMac.mm in Sources */,
 				4F3862EF2014BBEC0009F402 /* IntelliSplit.cpp in Sources */,
+				A18000000000000000000008 /* IntelliSplitState.cpp in Sources */,
 				A11000000000000000000008 /* SplitAlgorithm.cpp in Sources */,
 				A12000000000000000000008 /* SmoothedDynamicSplitAlgorithm.cpp in Sources */,
 				A13000000000000000000008 /* MidiTrainingCapture.cpp in Sources */,

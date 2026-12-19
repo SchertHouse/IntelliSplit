@@ -5,6 +5,7 @@ IPLUG2_ROOT = ../../iPlug2
 include ../../iPlug2/common-web.mk
 
 SRC += $(PROJECT_ROOT)/IntelliSplit.cpp
+SRC += $(PROJECT_ROOT)/IntelliSplitState.cpp
 
 # WAM_SRC +=
 

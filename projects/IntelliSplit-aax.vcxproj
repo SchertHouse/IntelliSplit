@@ -411,6 +411,7 @@
     <ClCompile Include="..\..\iPlug2\IPlug\IPlugProcessor.cpp" />
     <ClCompile Include="..\..\iPlug2\IPlug\IPlugTimer.cpp" />
     <ClCompile Include="..\IntelliSplit.cpp" />
+    <ClCompile Include="..\IntelliSplitState.cpp" />
     <ClCompile Include="..\SplitAlgorithm.cpp" />
     <ClCompile Include="..\SmoothedDynamicSplitAlgorithm.cpp" />
     <ClCompile Include="..\MidiTrainingCapture.cpp" />

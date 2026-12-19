@@ -10,7 +10,7 @@ Preservare e migliorare la divisione dinamica mantenendo la compatibilità VST3 
 - `IntelliSplit` collega parametri iPlug2, UI e routing MIDI a un'implementazione di `ISplitAlgorithm`.
 - `DynamicSplitAlgorithm` e `SmoothedDynamicSplitAlgorithm` implementano strategie selezionabili senza dipendenze da iPlug2; `NeuralSequenceMatcher` allinea le note agli eventi di un modello sequenziale nativo.
 - `IBarGraphControl` visualizza i valori di attività delle 128 note e la posizione della divisione.
-- `ThreadSafeVector` tiene traccia delle assegnazioni attive alle mani.
+- `MidiRoutingLedger` conserva le destinazioni delle note per abbinare i Note Off senza lock nel callback DSP.
 - `Utils` implementa lo smoothing condiviso.
 - iPlug2 fornisce l'integrazione del plug-in e le infrastrutture per preset e parametri.
 
@@ -31,6 +31,7 @@ Il codice del progetto usa C++17 su Windows, macOS e iOS; le direttive `IPLUG_DS
 
 ## Struttura del repository
 - `IntelliSplit.cpp`
+- `IntelliSplitState.cpp`
 - `IntelliSplit.h`
 - `SplitAlgorithm.h`
 - `SplitAlgorithm.cpp`
@@ -51,8 +52,6 @@ Il codice del progetto usa C++17 su Windows, macOS e iOS; le direttive `IPLUG_DS
 - `ml/feature_contract.py`
 - `ml/generate_synthetic_data.py`
 - `IBarGraphControl.h`
-- `SmallSet.h`
-- `ThreadSafeVector.h`
 - `Utils.h`
 - `config.h`
 - `projects/`

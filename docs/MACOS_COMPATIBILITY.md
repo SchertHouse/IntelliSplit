@@ -34,7 +34,7 @@ Per questa analisi non era disponibile alcun Mac e nessuna build macOS viene dic
 ## Problemi potenziali
 
 ### MAC-004: Codifica dei sorgenti
-- **File:** `IntelliSplit.cpp`, `SmallSet.h`, commenti sorgente.
+- **File:** `IntelliSplit.cpp`, commenti sorgente.
 - **Descrizione:** i commenti sorgente contengono testo non ASCII. Alcuni file possono usare codifiche diverse o codifiche Windows.
 - **Causa:** Clang normalmente accetta commenti UTF-8, ma una codifica diversa può causare problemi in configurazioni Xcode/locale insolite.
 - **Probabilità:** Bassa.

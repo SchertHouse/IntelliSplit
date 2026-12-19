@@ -38,8 +38,11 @@ Per aggiungere una strategia, si implementa `ISplitAlgorithm`, la si registra ne
 ### IBarGraphControl
 Il controllo possiede una copia UI dell'attività e ridisegna 128 barre più un marcatore della divisione. Nelle modalità tradizionali mostra l'attività dell'algoritmo e il marcatore dello split; in Neural mostra envelope separati per le note LEFT/RIGHT che decadono secondo `DECAY TIME`. Il marcatore è rosso durante l'interpolazione e ciano altrimenti. Il DSP pubblica uno snapshot attraverso campi atomici lock-free; `OnIdle`, sul thread principale, lo invia al controllo con `SendControlMsgFromDelegate`. Il controllo non legge direttamente l'algoritmo.
 
-### ThreadSafeVector
-`ThreadSafeVector` memorizza le assegnazioni attive alle mani (`left`, `right`) usate dal routing MIDI. Ogni operazione è protetta da mutex.
+### MidiRoutingLedger
+`MidiRoutingLedger` conserva in FIFO le destinazioni dei Note On per abbinare i Note Off, gestisce note duplicate e rilascio selettivo di una mano. Usa capacità fissa e non acquisisce lock nel percorso DSP.
+
+### Persistenza dello stato
+`IntelliSplitState.cpp` contiene serializzazione dello stato host e lettura/scrittura dei preset `.isplitpreset`, separandole dal routing e dalla costruzione della UI in `IntelliSplit.cpp`.
 
 ### Utils
 `Utils::ComputeSmoothingP` converte il tempo Smooth visibile in un coefficiente di decadimento per aggiornamento. `Utils::Smooth` applica un decadimento esponenziale lineare verso zero e quantizza i valori inferiori a 0.01.
