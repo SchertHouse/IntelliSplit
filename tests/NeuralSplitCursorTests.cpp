@@ -35,6 +35,11 @@ int main()
   assert(cursor.SplitPoint() == 62.0f);
 
   cursor.Reset(63.0f);
+  parameters.maximumSplitPointStep = kUnrestrictedSplitPointStep;
+  cursor.AssignInterpolatedNote(61, parameters, 55.0f);
+  assert(cursor.SplitPoint() == 55.0f);
+
+  cursor.Reset(63.0f);
   parameters.minimumNote = 50;
   parameters.maximumNote = 70;
   parameters.maximumSplitPointStep = kMaximumSplitPointStep;

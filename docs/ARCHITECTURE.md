@@ -36,7 +36,7 @@ Il modello sequenziale è un formato binario dedicato. I modelli Neural preceden
 Per aggiungere una strategia, si implementa `ISplitAlgorithm`, la si registra nell'array delle istanze in `IntelliSplit` e nell'enum visualizzato dal selettore. Parametri, routing MIDI e UI restano disaccoppiati dalla logica dell'algoritmo.
 
 ### IBarGraphControl
-Il controllo possiede una copia UI dell'attività e ridisegna 128 barre più un marcatore della divisione. Nelle modalità tradizionali mostra l'attività dell'algoritmo e il marcatore dello split; in Neural mostra envelope separati per le note LEFT/RIGHT con decadimento di 10 secondi. Il marcatore è rosso durante l'interpolazione e ciano altrimenti. Il DSP pubblica uno snapshot attraverso campi atomici lock-free; `OnIdle`, sul thread principale, lo invia al controllo con `SendControlMsgFromDelegate`. Il controllo non legge direttamente l'algoritmo.
+Il controllo possiede una copia UI dell'attività e ridisegna 128 barre più un marcatore della divisione. Nelle modalità tradizionali mostra l'attività dell'algoritmo e il marcatore dello split; in Neural mostra envelope separati per le note LEFT/RIGHT che decadono secondo `DECAY TIME`. Il marcatore è rosso durante l'interpolazione e ciano altrimenti. Il DSP pubblica uno snapshot attraverso campi atomici lock-free; `OnIdle`, sul thread principale, lo invia al controllo con `SendControlMsgFromDelegate`. Il controllo non legge direttamente l'algoritmo.
 
 ### ThreadSafeVector
 `ThreadSafeVector` memorizza le assegnazioni attive alle mani (`left`, `right`) usate dal routing MIDI. Ogni operazione è protetta da mutex.

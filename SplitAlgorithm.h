@@ -10,6 +10,7 @@ namespace intellisplit
 constexpr std::size_t kMidiNoteCount = 128;
 constexpr float kMinimumSplitPointStep = 0.05f;
 constexpr float kMaximumSplitPointStep = 0.5f;
+constexpr float kUnrestrictedSplitPointStep = static_cast<float>(kMidiNoteCount);
 using MidiNote = std::uint8_t;
 
 struct SplitParameters

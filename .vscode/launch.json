@@ -1,0 +1,20 @@
+{
+  "version": "0.2.0",
+  "configurations": [
+    {
+      "name": "Cantabile 4 - IntelliSplit Debug x64",
+      "type": "cppvsdbg",
+      "request": "launch",
+      "program": "${env:LOCALAPPDATA}\\Programs\\Cantabile\\Cantabile.exe",
+      "args": [
+        "${workspaceFolder}\\..\\..\\debug.cantabileSong"
+      ],
+      "cwd": "${workspaceFolder}",
+      "stopAtEntry": false,
+      "symbolSearchPath": "${workspaceFolder}\\build-win\\pdbs;${workspaceFolder}\\build-win\\vst3\\x64\\Debug",
+      "preLaunchTask": "Build IntelliSplit VST3 Debug x64",
+      "externalConsole": false,
+      "internalConsoleOptions": "neverOpen"
+    }
+  ]
+}

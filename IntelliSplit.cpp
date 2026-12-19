@@ -739,8 +739,7 @@ void IntelliSplit::ProcessBlock(sample**, sample**, int nFrames)
 		}
 		if (mNeuralMode)
 		{
-			const float neuralVisualDecay = Utils::ComputeSmoothingP(
-				static_cast<float>(intellisplit::kUpdateIntervalMs), 10000.f);
+			const float neuralVisualDecay = mSmoothingCoefficient.load(std::memory_order_relaxed);
 			DecayNeuralVisualization(neuralVisualDecay);
 		}
 		mNextEvolveSample = mCurrentSample + static_cast<std::int64_t>(GetSampleRate() / PLUG_FPS);
@@ -1494,9 +1493,7 @@ void IntelliSplit::ResetNeuralVisualization() noexcept
 void IntelliSplit::UpdateNeuralSplitCursor(int note, intellisplit::TrainingHand hand) noexcept
 {
 	const auto splitParameters = GetSplitParameters();
-	const float splitPoint =
-		mNeuralSplitCursor.ObserveClassifiedNote(note, hand, splitParameters);
-	mSplitAlgorithm->SetSplitPointImmediately(splitPoint);
+	mNeuralSplitCursor.ObserveClassifiedNote(note, hand, splitParameters);
 }
 
 intellisplit::TrainingHand IntelliSplit::AssignNeuralInterpolatedNote(
@@ -1510,7 +1507,6 @@ intellisplit::TrainingHand IntelliSplit::AssignNeuralInterpolatedNote(
 		? mNeuralSplitCursor.AssignInterpolatedNote(
 			note, splitParameters, trajectorySplitPoint)
 		: mNeuralSplitCursor.AssignInterpolatedNote(note, splitParameters);
-	mSplitAlgorithm->SetSplitPointImmediately(mNeuralSplitCursor.SplitPoint());
 	return hand;
 }
 
@@ -1526,7 +1522,7 @@ void IntelliSplit::ApplyPendingUICommands()
 	if (pendingReleases != 0)
 		PublishUISnapshot();
 
-	if (mCancelResetRequested.exchange(false, std::memory_order_acq_rel))
+	if (!mNeuralMode && mCancelResetRequested.exchange(false, std::memory_order_acq_rel))
 		mSplitAlgorithm->CancelReset();
 
 	const int requestedAlgorithm = mPendingAlgorithmIndex.exchange(-1, std::memory_order_acq_rel);
@@ -1545,12 +1541,9 @@ void IntelliSplit::ApplyPendingUICommands()
 	const intellisplit::SplitParameters splitParameters = GetSplitParameters();
 
 	ReleaseTrackedOutputNotes();
-	for (auto& algorithm : mSplitAlgorithms)
-	{
-		for (std::size_t note = 0; note < intellisplit::kMidiNoteCount; ++note)
-			algorithm->NoteOff(static_cast<intellisplit::MidiNote>(note));
-		algorithm->Evolve(1.0f, splitParameters);
-	}
+	for (std::size_t note = 0; note < intellisplit::kMidiNoteCount; ++note)
+		mSplitAlgorithm->NoteOff(static_cast<intellisplit::MidiNote>(note));
+	mSplitAlgorithm->Evolve(1.0f, splitParameters);
 
 	mMidiRouting.Clear();
 
@@ -1600,8 +1593,10 @@ intellisplit::SplitParameters IntelliSplit::GetSplitParameters() const
 	parameters.minimumNote = GetParam(kOutputMin)->Int();
 	parameters.maximumNote = GetParam(kOutputMax)->Int();
 	const float resistance = static_cast<float>(GetParam(kCursorResistance)->Value() / 100.0);
-	parameters.maximumSplitPointStep = intellisplit::kMaximumSplitPointStep -
-		resistance * (intellisplit::kMaximumSplitPointStep - intellisplit::kMinimumSplitPointStep);
+	parameters.maximumSplitPointStep = resistance == 0.0f
+		? intellisplit::kUnrestrictedSplitPointStep
+		: intellisplit::kMaximumSplitPointStep -
+			resistance * (intellisplit::kMaximumSplitPointStep - intellisplit::kMinimumSplitPointStep);
 	return parameters;
 }
 

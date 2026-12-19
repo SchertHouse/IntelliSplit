@@ -21,7 +21,7 @@ I formati compilabili su Windows sono VST3, VST2, AAX e standalone; il repositor
 ### Windows
 
 - Windows 10/11
-- Visual Studio 2022
+- Visual Studio 2022 o Visual Studio Build Tools 2022
 - Workload **Desktop development with C++**
 - MSVC v143
 - Windows 10 SDK
@@ -126,7 +126,7 @@ Sostituire il valore di `VST3_64_PATH` con una delle cartelle che il DAW effetti
 Il PDB generato per Visual Studio e':
 
 ```text
-build-win\pdbs\IntelliSplit_x64.pdb
+build-win\pdbs\IntelliSplit-vst3_x64.pdb
 ```
 
 ### 2. Avviare il DAW dal debugger
@@ -207,7 +207,7 @@ xcodebuild -project projects/IntelliSplit-macOS.xcodeproj \
 |---|---|
 | DLL temporaneo VST3 | `build-win\vst3\x64\<Configuration>\IntelliSplit.vst3` |
 | Bundle VST3 | `build-win\IntelliSplit.vst3` |
-| PDB Debug x64 | `build-win\pdbs\IntelliSplit_x64.pdb` |
+| PDB Debug x64 | `build-win\pdbs\IntelliSplit-vst3_x64.pdb` |
 
 ## Test manuale consigliato
 

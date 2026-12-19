@@ -104,9 +104,9 @@ private:
     mSplitPoint = ClampSplitPoint(mSplitPoint, parameters);
     const float maximumStep = std::clamp(
       std::isfinite(parameters.maximumSplitPointStep)
-        ? parameters.maximumSplitPointStep : kMaximumSplitPointStep,
+        ? parameters.maximumSplitPointStep : kUnrestrictedSplitPointStep,
       kMinimumSplitPointStep,
-      kMaximumSplitPointStep);
+      kUnrestrictedSplitPointStep);
     mSplitPoint += std::clamp(target - mSplitPoint, -maximumStep, maximumStep);
     return mSplitPoint;
   }

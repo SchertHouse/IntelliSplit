@@ -3,7 +3,7 @@
 ## Prerequisiti
 - Checkout iPlug2 in `../../iPlug2` rispetto al repository, oppure `IPLUG2_ROOT` configurato correttamente.
 - Dipendenze e SDK iPlug2.
-- Windows: Visual Studio con MSVC v143 e Windows SDK 10.
+- Windows: Visual Studio 2022 o Visual Studio Build Tools 2022 con MSVC v143 e Windows SDK 10.
 - macOS: Xcode e runner macOS 15 per i workflow del repository.
 - Python 3.12 per la configurazione dei workflow GitHub.
 
@@ -36,12 +36,20 @@ Il progetto Visual Studio scrive gli artefatti x64 in `build-win\vst3\x64\<Confi
 
 La proprietà post-build richiama `scripts\postbuild-win.bat` e può creare un bundle VST3 e copiarlo nei percorsi standard dei plug-in VST3.
 
-Non viene dichiarato alcun percorso esatto locale per il plug-in Cantabile 4. L'utente deve determinare e verificare il percorso di scansione dell'host.
+Il profilo locale VS Code avvia Cantabile da `%LOCALAPPDATA%\Programs\Cantabile\Cantabile.exe`; per usare un'installazione in un percorso diverso, aggiornare `IntelliSplit\.vscode\launch.json`.
 
 ## Debug
 Compilare Debug|x64 e collegare Visual Studio a Cantabile 4 oppure avviare Cantabile 4 sotto il debugger, se supportato. Impostare il percorso del plug-in VST3 sul bundle compilato localmente.
 
-L'output PDB è configurato in `config\IntelliSplit-win.props` come `build-win\pdbs\IntelliSplit_x64.pdb`.
+L'output PDB VST3 x64 Debug è `build-win\pdbs\IntelliSplit-vst3_x64.pdb`, configurato in `config\IntelliSplit-win.props`.
+
+### Profilo VS Code
+
+Aprire `IntelliSplit.code-workspace` e avviare il profilo **Cantabile 4 - IntelliSplit Debug x64** con F5. Il task pre-lancio compila il target VST3 in Debug|x64; il debugger avvia Cantabile con la sessione `..\..\debug.cantabileSong` e carica i simboli da `build-win\pdbs`.
+
+Il task usa MSBuild in `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools`. Se MSBuild è installato altrove, aggiornare `IntelliSplit\.vscode\tasks.json`. Chiudere Cantabile prima di premere F5, così il debugger avvia il processo che carica il plug-in appena compilato.
+
+Per conservare la sessione insieme ai test del repository, si può salvarne una copia in `tests\host\Cantabile\`. La sessione corrente contiene percorsi assoluti ai plug-in e va aggiornata dall'host se cambia la posizione del repository.
 
 ## Procedura di test Windows (futura)
 1. Compilare Debug|x64.

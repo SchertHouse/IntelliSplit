@@ -2,8 +2,8 @@
 
 | Parametro | UI | Intervallo/predefinito iPlug2 | Uso |
 |---|---|---|---|
-| kParamPSmooth | Manopola DECAY TIME | 0-10000 ms, 500 ms | Decadimento dell'attività nelle strategie Dynamic e Smooth Dynamic; non modifica le barre Neural |
-| kCursorResistance | Manopola RESIST. (Smooth Dynamic e Neural) | 0-100%, 0% | Smooth Dynamic: limita il passo del cursore. Neural: limita il movimento durante l'interpolazione incerta; una classificazione certa aggiorna subito il confine LEFT/RIGHT |
+| kParamPSmooth | Manopola DECAY TIME | 0-10000 ms, 500 ms | Decadimento dell'attività nelle modalità Dynamic, Smooth Dynamic e Neural |
+| kCursorResistance | Manopola RESIST. (Smooth Dynamic e Neural) | 0-100%, 0% | Smooth Dynamic: limita il passo del cursore, disabilitato a 0%. Neural: limita il movimento durante l'interpolazione incerta; una classificazione certa aggiorna subito il confine LEFT/RIGHT |
 | kParamRange | Manopola HAND REACH (ST) | 0-24 semitoni, 12 | Ampiezza di ricerca del confine di assegnazione |
 | kAlgorithm | Selettore ALGORITHM | Dynamic (0), Smooth Dynamic (1), Neural (2) | Strategia di assegnazione delle mani |
 | kNeuralLatency | Manopola LATENCY (solo Neural) | 0-100 ms, 10 ms | Ritardo massimo per l'inferenza asincrona; se scade, la nota viene assegnata usando il cursore interpolato |
@@ -13,7 +13,7 @@ Il LED accanto a `NEURAL LATENCY` segnala per circa 1,5 secondi un matching ince
 
 Il riepilogo di `TRAIN` mostra quante Note On del brano FULL sono state allineate alle sequenze RIGHT/LEFT.
 
-Nel grafico `NOTE ACTIVITY`, Neural mostra il cursore dello split e colora le note instradate a sinistra in azzurro e quelle a destra in rosa; la legenda appare sul grafico. Una classificazione certa aggiorna subito il confine dagli ultimi riferimenti LEFT/RIGHT, senza frizione. In caso di incertezza, il target del cursore segue i prossimi punti LEFT/RIGHT della sequenza FULL e cambia con l'avanzamento del brano; se non c'è una traiettoria allineata usa gli ultimi riferimenti classificati. In questo stato `RESIST.` limita il passo del cursore e influenza il confine effettivo per l'assegnazione. Il cursore è rosso durante l'interpolazione. Le barre Neural usano un decadimento visivo fisso di 10 secondi dopo il rilascio, indipendente da `DECAY TIME`. Selezionando `Dynamic` o `Smooth Dynamic` tornano le barre tradizionali, con il decadimento impostato dalla manopola.
+Nel grafico `NOTE ACTIVITY`, Neural mostra il cursore dello split e colora le note instradate a sinistra in azzurro e quelle a destra in rosa; la legenda appare sul grafico. Una classificazione certa aggiorna subito il confine dagli ultimi riferimenti LEFT/RIGHT, senza frizione. In caso di incertezza, il target del cursore segue i prossimi punti LEFT/RIGHT della sequenza FULL e cambia con l'avanzamento del brano; se non c'è una traiettoria allineata usa gli ultimi riferimenti classificati. In questo stato `RESIST.` limita il passo del cursore e influenza il confine effettivo per l'assegnazione. A 0% il cursore non ha limite di velocità. Il cursore è rosso durante l'interpolazione. Le barre Neural decadono secondo `DECAY TIME`.
 | kOutputMin | Casella Min | 0-127, 24 | Limite minimo della divisione |
 | kOutputMax | Casella Max | 0-127, 108 | Limite massimo della divisione |
 | kSplit | Casella INITIAL SPLIT POSITION | 0-127, 63 | Divisione iniziale e post-reset |
@@ -34,13 +34,13 @@ Il menu `ALGORITHM` cambia strategia al successivo blocco/evento DSP. Se ci sono
 Il pulsante `LOAD CSV` importa il CSV sequenziale esportato da `EXPORT CSV`; il file deve contenere righe RIGHT, LEFT e FULL e può essere usato direttamente con `TRAIN`. `CLEAR` elimina gli esempi acquisiti e il modello caricato, ma non i CSV esportati. Il modello viene conservato dentro il preset tramite `SAVE` e ripristinato tramite `LOAD`. `RIGHT` e `LEFT` avviano sessioni di acquisizione delle mani; `FULL` registra il brano completo da allineare; `PAUSE / RESUME`, `STOP` ed `EXPORT CSV` gestiscono la raccolta CSV.
 
 ## Decay Time
-Registrato in millisecondi e controllato visivamente da `IVKnobControl`; determina il decadimento dell'attività in `Dynamic` e `Smooth Dynamic`. Le barre colorate della visualizzazione Neural hanno un decadimento fisso di 10 secondi.
+Registrato in millisecondi e controllato visivamente da `IVKnobControl`; determina il decadimento delle barre dell'attività in tutte le modalità, inclusa Neural.
 
 ## Hand Reach (ST)
 Registrato in semitoni con un limite superiore di 24; utilizzato nei calcoli dei confini candidati e delle sovrapposizioni tra le mani.
 
 ## Cursor Resistance
-Un valore maggiore riduce il passo massimo del cursore da 0,5 fino a 0,05 semitoni. In Smooth Dynamic si applica a ogni aggiornamento DSP; in Neural segue con la stessa frizione il target interpolato dalla traiettoria e cambia il confine effettivo usato per assegnare le note incerte.
+Un valore maggiore riduce il passo massimo del cursore da 0,5 fino a 0,05 semitoni. A 0% non applica resistenza e consente al cursore di raggiungere subito il target. In Smooth Dynamic si applica a ogni aggiornamento DSP; in Neural segue con la stessa frizione il target interpolato dalla traiettoria e cambia il confine effettivo usato per assegnare le note incerte.
 
 ## Min/Max
 Sono due caselle indipendenti. Nessuna validazione impedisce visivamente `Min > Max`.

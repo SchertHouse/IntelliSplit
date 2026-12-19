@@ -38,7 +38,7 @@ void SmoothedDynamicSplitAlgorithm::Evolve(float smoothingP, const SplitParamete
   const float maxStep = std::clamp(
     parameters.maximumSplitPointStep,
     kMinimumSplitPointStep,
-    kMaximumSplitPointStep);
+    kUnrestrictedSplitPointStep);
   mSplitPoint += std::clamp(difference, -maxStep, maxStep);
 }
 

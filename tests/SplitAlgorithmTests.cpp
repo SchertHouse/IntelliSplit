@@ -93,6 +93,14 @@ int main()
   smoothedAlgorithm.Evolve(1.0f, parameters);
   assert(smoothedAlgorithm.GetActivity()[60] == 0.0f);
 
+  SmoothedDynamicSplitAlgorithm unrestrictedSmoothAlgorithm;
+  unrestrictedSmoothAlgorithm.Reset(63.0f);
+  unrestrictedSmoothAlgorithm.NoteOn(60, parameters, 0.0f);
+  SplitParameters noResistanceParameters = parameters;
+  noResistanceParameters.maximumSplitPointStep = kUnrestrictedSplitPointStep;
+  unrestrictedSmoothAlgorithm.Evolve(1.0f, noResistanceParameters);
+  assert(std::fabs(unrestrictedSmoothAlgorithm.SplitPoint() - 73.0f) < 0.001f);
+
   SmoothedDynamicSplitAlgorithm descendingAlgorithm;
   descendingAlgorithm.Reset(80.0f);
   descendingAlgorithm.NoteOn(90, parameters, 0.0f);
