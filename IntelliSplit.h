@@ -153,9 +153,13 @@ private:
 	IBarGraphControl<intellisplit::kNumKeys>* mBarGraphControl = nullptr;
 	iplug::igraphics::IControl* mTrainingStatusControl = nullptr;
 	iplug::igraphics::IVButtonControl* mPauseCaptureButton = nullptr;
+	iplug::igraphics::IControl* mMinimumNoteControl = nullptr;
 	iplug::igraphics::IControl* mDecayTimeControl = nullptr;
 	iplug::igraphics::IControl* mNeuralLatencyControl = nullptr;
+	iplug::igraphics::IControl* mHandReachControl = nullptr;
 	iplug::igraphics::IControl* mCursorResistanceControl = nullptr;
+	iplug::igraphics::IControl* mResetControl = nullptr;
+	iplug::igraphics::IControl* mMaximumNoteControl = nullptr;
 	iplug::igraphics::IControl* mGlobalSearchControl = nullptr;
 	intellisplit::NeuralStatusLedControl* mNeuralStatusLedControl = nullptr;
 	std::array<std::atomic<float>, intellisplit::kNumKeys> mUISnapshotActivity;
@@ -214,6 +218,7 @@ private:
 	bool ScheduleNeuralNote(int msgType, int note, int velocity, int channel,
 		std::uint64_t sampleTime, std::uint32_t requestId);
 	void UpdateNeuralControls();
+	void LayoutTopRowControls();
 	void StartTrainingCapture(intellisplit::TrainingHand hand);
 	void ToggleTrainingCapturePause();
 	void StopTrainingCapture();

@@ -5,6 +5,7 @@
 #include "Utils.h"
 
 #include <algorithm>
+#include <array>
 #include <atomic>
 #include <cstdio>
 #include <new>
@@ -395,7 +396,9 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		const IRECT neuralStatusLedRect = IRECT::MakeXYWH(
 			neuralLatencyRect.R - 14.f, neuralLatencyRect.B - 14.f, 12.f, 12.f);
 
-		pGraphics->AttachControl(new IVNumberBoxControl(minRect, kOutputMin, nullptr, "MIN", numberBoxStyle, true, intellisplit::kDefaultMinimumNote, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
+		auto minNoteControl = new IVNumberBoxControl(minRect, kOutputMin, nullptr, "MIN", numberBoxStyle, true, intellisplit::kDefaultMinimumNote, 0, intellisplit::kNumKeys - 1, "%0.0f", false);
+		mMinimumNoteControl = minNoteControl;
+		pGraphics->AttachControl(minNoteControl);
 		auto decayTimeKnob = new IVKnobControl(decayRect, kParamPSmooth, "DECAY TIME", knobStyle);
 		decayTimeKnob->SetPointerThickness(3.5f);
 		mDecayTimeControl = decayTimeKnob;
@@ -417,11 +420,16 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		neuralStatusLed->Hide(true);
 		auto handReachKnob = new IVKnobControl(rangeRect, kParamRange, "HAND REACH", knobStyle);
 		handReachKnob->SetPointerThickness(3.5f);
+		mHandReachControl = handReachKnob;
 		pGraphics->AttachControl(handReachKnob);
+		handReachKnob->Hide(GetParam(kAlgorithm)->Int() == kNeuralAlgorithmIndex);
 		auto resetKnob = new IVKnobControl(resetRect, kTimeReset, "RESET", knobStyle);
 		resetKnob->SetPointerThickness(3.5f);
+		mResetControl = resetKnob;
 		pGraphics->AttachControl(resetKnob);
-		pGraphics->AttachControl(new IVNumberBoxControl(maxRect, kOutputMax, nullptr, "MAX", numberBoxStyle, true, intellisplit::kDefaultMaximumNote, 0, intellisplit::kNumKeys - 1, "%0.0f", false));
+		auto maxNoteControl = new IVNumberBoxControl(maxRect, kOutputMax, nullptr, "MAX", numberBoxStyle, true, intellisplit::kDefaultMaximumNote, 0, intellisplit::kNumKeys - 1, "%0.0f", false);
+		mMaximumNoteControl = maxNoteControl;
+		pGraphics->AttachControl(maxNoteControl);
 
 		const float channelY = bounds.T + 116.f;
 		const float channelGap = 8.f;
@@ -1712,6 +1720,11 @@ void IntelliSplit::UpdateNeuralControls()
 		mNeuralLatencyControl->Hide(!neuralSelected);
 		mNeuralLatencyControl->SetDirty(false);
 	}
+	if (mHandReachControl)
+	{
+		mHandReachControl->Hide(neuralSelected);
+		mHandReachControl->SetDirty(false);
+	}
 	const int algorithm = GetParam(kAlgorithm)->Int();
 	const bool smoothOrNeuralSelected =
 		algorithm == static_cast<int>(kSmoothDynamicAlgorithmIndex) ||
@@ -1731,6 +1744,79 @@ void IntelliSplit::UpdateNeuralControls()
 		mNeuralStatusLedControl->Hide(!neuralSelected);
 		mNeuralStatusLedControl->SetDirty(false);
 	}
+	LayoutTopRowControls();
+}
+
+void IntelliSplit::LayoutTopRowControls()
+{
+	if (!GetUI() || !mMinimumNoteControl || !mDecayTimeControl ||
+		!mCursorResistanceControl || !mNeuralLatencyControl || !mHandReachControl ||
+		!mResetControl || !mMaximumNoteControl)
+		return;
+
+	const int algorithm = GetParam(kAlgorithm)->Int();
+	const bool neuralSelected = algorithm == kNeuralAlgorithmIndex;
+	const bool smoothOrNeuralSelected =
+		algorithm == static_cast<int>(kSmoothDynamicAlgorithmIndex) ||
+		neuralSelected;
+	std::array<IControl*, 7> controls{};
+	std::size_t controlCount = 0;
+	controls[controlCount++] = mMinimumNoteControl;
+	controls[controlCount++] = mDecayTimeControl;
+	if (smoothOrNeuralSelected)
+		controls[controlCount++] = mCursorResistanceControl;
+	if (neuralSelected)
+		controls[controlCount++] = mNeuralLatencyControl;
+	else
+		controls[controlCount++] = mHandReachControl;
+	controls[controlCount++] = mResetControl;
+	controls[controlCount++] = mMaximumNoteControl;
+
+	const IRECT bounds = GetUI()->GetBounds();
+	const float left = bounds.L + 12.f;
+	const float right = bounds.R - 12.f;
+	float totalWidth = 0.f;
+	for (std::size_t i = 0; i < controlCount; ++i)
+		totalWidth += controls[i]->GetRECT().W();
+	const float gap = (right - left - totalWidth) / static_cast<float>(controlCount + 1);
+	float controlX = left + gap;
+	bool controlsMoved = false;
+
+	for (std::size_t i = 0; i < controlCount; ++i)
+	{
+		IControl* control = controls[i];
+		const IRECT oldRect = control->GetRECT();
+		const IRECT newRect = IRECT::MakeXYWH(
+			controlX, oldRect.T, oldRect.W(), oldRect.H());
+		if (oldRect.L != newRect.L || oldRect.T != newRect.T ||
+			oldRect.R != newRect.R || oldRect.B != newRect.B)
+		{
+			control->SetRECT(newRect);
+			control->SetTargetRECT(newRect);
+			control->SetDirty(true);
+			controlsMoved = true;
+		}
+		controlX = newRect.R + gap;
+	}
+
+	if (mNeuralStatusLedControl)
+	{
+		const IRECT latencyRect = mNeuralLatencyControl->GetRECT();
+		const IRECT oldRect = mNeuralStatusLedControl->GetRECT();
+		const IRECT newRect = IRECT::MakeXYWH(
+			latencyRect.R - 14.f, latencyRect.B - 14.f, oldRect.W(), oldRect.H());
+		if (oldRect.L != newRect.L || oldRect.T != newRect.T ||
+			oldRect.R != newRect.R || oldRect.B != newRect.B)
+		{
+			mNeuralStatusLedControl->SetRECT(newRect);
+			mNeuralStatusLedControl->SetTargetRECT(newRect);
+			mNeuralStatusLedControl->SetDirty(true);
+			controlsMoved = true;
+		}
+	}
+
+	if (controlsMoved)
+		GetUI()->SetAllControlsDirty();
 }
 
 void IntelliSplit::UpdateChannelModeButtons()
@@ -1781,9 +1867,13 @@ void IntelliSplit::OnUIClose()
 	mBarGraphControl = nullptr;
 	mTrainingStatusControl = nullptr;
 	mPauseCaptureButton = nullptr;
+	mMinimumNoteControl = nullptr;
 	mDecayTimeControl = nullptr;
 	mNeuralLatencyControl = nullptr;
+	mHandReachControl = nullptr;
 	mCursorResistanceControl = nullptr;
+	mResetControl = nullptr;
+	mMaximumNoteControl = nullptr;
 	mGlobalSearchControl = nullptr;
 	mNeuralStatusLedControl = nullptr;
 	mPendingNeuralIndicator.store(NeuralIndicatorEvent::None, std::memory_order_release);
