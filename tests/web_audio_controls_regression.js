@@ -58,6 +58,12 @@ async function main() {
   const outputSelect = new FakeSelect();
   const startButton = {textContent: "Start web audio!", disabled: false};
   const fullscreenButton = {textContent: "Fullscreen"};
+  const statusElement = {textContent: ""};
+  const runtimeErrors = [];
+  const testConsole = {
+    warn: (...args) => console.warn(...args),
+    error: (...args) => runtimeErrors.push(args)
+  };
   const wamElement = {hidden: true, clientWidth: 900, clientHeight: 600};
   const canvas = {
     style: {width: "452px", height: "480px"},
@@ -73,6 +79,7 @@ async function main() {
   };
   const progressElement = {};
   let resizeCallback;
+  let animationFrameCallback;
   const buttons = {
     children: [progressElement],
     insertBefore(element, before) {
@@ -96,6 +103,8 @@ async function main() {
     onstatechange: null
   };
   const appendedHeadChildren = [];
+  let fullscreenRequestCount = 0;
+  let resolveFullscreenRequest;
   const body = {
     children: [],
     appendChild(child) {
@@ -123,6 +132,10 @@ async function main() {
 
       observe() {}
     },
+    requestAnimationFrame(callback) {
+      animationFrameCallback = callback;
+      return 1;
+    },
     MutationObserver: class {
       constructor(callback) {
         popupMutationCallback = callback;
@@ -140,6 +153,11 @@ async function main() {
   };
   const document = {
     body,
+    fullscreenElement: null,
+    exitFullscreen() {
+      this.fullscreenElement = null;
+      return Promise.resolve();
+    },
     head: {
       appendChild(child) {
         appendedHeadChildren.push(child);
@@ -158,7 +176,8 @@ async function main() {
         fullScreenButton: fullscreenButton,
         wam: wamElement,
         canvas,
-        buttons
+        buttons,
+        status: statusElement
       }[id] || (id === "progress" ? progressElement : null);
     },
     createElement: makeFakeElement,
@@ -168,7 +187,16 @@ async function main() {
       element.namespaceURI = namespace;
       return element;
     },
-    documentElement: {lang: "en"}
+    documentElement: {
+      lang: "en",
+      requestFullscreen() {
+        fullscreenRequestCount++;
+        document.fullscreenElement = document.documentElement;
+        return new Promise((resolve) => {
+          resolveFullscreenRequest = resolve;
+        });
+      }
+    }
   };
   const context = vm.createContext({
     document,
@@ -178,7 +206,7 @@ async function main() {
     },
     window,
     Option: FakeOption,
-    console,
+    console: testConsole,
     Promise,
     Error,
     Array
@@ -188,6 +216,14 @@ async function main() {
     fs.readFileSync(path.join(__dirname, "../web/intellisplit-midi.js"), "utf8"),
     context
   );
+  const simulatedError = new Error("fullscreen transition failed");
+  assert.equal(
+    window.onerror(simulatedError.message, "index.html", 10, 5, simulatedError),
+    true
+  );
+  assert.equal(statusElement.textContent, "JavaScript error: fullscreen transition failed");
+  assert.deepEqual(runtimeErrors, [["IntelliSplit Web runtime error:", simulatedError.stack]]);
+
   const popupElement = {tagName: "DIV"};
   assert.equal(document.head.appendChild(popupElement), popupElement);
   assert.deepEqual(appendedHeadChildren, [popupElement]);
@@ -213,6 +249,15 @@ async function main() {
   englishButton.listeners.click();
   assert.equal(document.documentElement.lang, "en");
   assert.equal(startButton.textContent, "Start web audio!");
+
+  const enterFullscreen = window.toggleFullScreen();
+  assert.equal(window.toggleFullScreen(), undefined);
+  assert.equal(fullscreenRequestCount, 1);
+  resolveFullscreenRequest();
+  await enterFullscreen;
+  assert.equal(document.fullscreenElement, document.documentElement);
+  await window.toggleFullScreen();
+  assert.equal(document.fullscreenElement, null);
 
   window.startWebAudio();
   assert.equal(startButton.disabled, true);
@@ -315,6 +360,11 @@ async function main() {
   wamElement.clientWidth = 400;
   wamElement.clientHeight = 500;
   resizeCallback();
+  resizeCallback();
+  assert.equal(canvas.style.width, "565px");
+  assert.equal(typeof animationFrameCallback, "function");
+  animationFrameCallback();
+  animationFrameCallback = null;
   assert.equal(canvas.style.width, "400px");
   assert.ok(Math.abs(Number.parseFloat(canvas.style.height) - 400 * 480 / 452) < 0.001);
   const resizedMouseEvent = {

@@ -5,6 +5,14 @@
   const fullscreenButton = document.getElementById("fullScreenButton");
   const wamContainer = document.getElementById("wam");
   const canvas = document.getElementById("canvas");
+  const statusElement = document.getElementById("status");
+  window.onerror = function (message, source, line, column, error) {
+    const details = error?.stack || `${message} (${source || "unknown"}:${line || 0}:${column || 0})`;
+    console.error("IntelliSplit Web runtime error:", details);
+    if (statusElement) statusElement.textContent = `JavaScript error: ${message}`;
+    return true;
+  };
+
   const translations = {
     it: {
       languageGroup: "Seleziona lingua",
@@ -61,6 +69,7 @@
   let canvasDisplayScale = 1;
   let canvasResizeObserver;
   let canvasResizeInitialized = false;
+  let canvasResizeFrame = null;
   let canvasInputScalingInitialized = false;
   let popupMenuPositionObserver;
   let lastCanvasPopupPointer;
@@ -180,8 +189,22 @@
       availableWidth / canvasBaseSize.width,
       availableHeight / canvasBaseSize.height
     );
-    canvas.style.width = `${canvasBaseSize.width * canvasDisplayScale}px`;
-    canvas.style.height = `${canvasBaseSize.height * canvasDisplayScale}px`;
+    const displayWidth = canvasBaseSize.width * canvasDisplayScale;
+    const displayHeight = canvasBaseSize.height * canvasDisplayScale;
+    const currentWidth = Number.parseFloat(canvas.style.width);
+    const currentHeight = Number.parseFloat(canvas.style.height);
+    if (!Number.isFinite(currentWidth) || Math.abs(currentWidth - displayWidth) > 0.1)
+      canvas.style.width = `${displayWidth}px`;
+    if (!Number.isFinite(currentHeight) || Math.abs(currentHeight - displayHeight) > 0.1)
+      canvas.style.height = `${displayHeight}px`;
+  }
+
+  function scheduleCanvasResize() {
+    if (canvasResizeFrame !== null) return;
+    canvasResizeFrame = window.requestAnimationFrame(() => {
+      canvasResizeFrame = null;
+      resizeCanvasToFit();
+    });
   }
 
   function scaleGraphicsCallback(name, coordinateIndices) {
@@ -375,12 +398,40 @@
     if (canvasResizeInitialized) return;
     canvasResizeInitialized = true;
     if (window.ResizeObserver) {
-      canvasResizeObserver = new window.ResizeObserver(resizeCanvasToFit);
+      canvasResizeObserver = new window.ResizeObserver(scheduleCanvasResize);
       canvasResizeObserver.observe(wamContainer);
     } else {
-      window.addEventListener("resize", resizeCanvasToFit);
+      window.addEventListener("resize", scheduleCanvasResize);
     }
+    document.addEventListener("fullscreenchange", scheduleCanvasResize);
   }
+
+  let fullscreenTransitionPending = false;
+  window.toggleFullScreen = function () {
+    if (fullscreenTransitionPending) return;
+
+    const isFullscreen = Boolean(document.fullscreenElement);
+    const receiver = isFullscreen ? document : document.documentElement;
+    const method = isFullscreen ? document.exitFullscreen : receiver.requestFullscreen;
+    if (typeof method !== "function") {
+      console.error("The Fullscreen API is not available in this browser.");
+      return;
+    }
+
+    fullscreenTransitionPending = true;
+    try {
+      return Promise.resolve(method.call(receiver))
+        .catch((error) => {
+          console.error("Unable to change fullscreen mode.", error);
+        })
+        .finally(() => {
+          fullscreenTransitionPending = false;
+        });
+    } catch (error) {
+      fullscreenTransitionPending = false;
+      console.error("Unable to change fullscreen mode.", error);
+    }
+  };
 
   // The iPlug template reloads these classic scripts on every start.
   let wamScriptsLoaded = false;
