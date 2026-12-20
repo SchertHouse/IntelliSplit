@@ -51,6 +51,7 @@ public:
     DatasetTrainingMetrics& metrics,
     bool& succeeded,
     std::string& error);
+  bool WorkerAvailable() const noexcept;
   DatasetTrainingState TrainingState() const noexcept;
   std::uint32_t TrainingProgress() const noexcept;
   std::size_t ExampleCount() const noexcept;

@@ -44,6 +44,7 @@ public:
   bool RequestModelLoad(std::vector<std::uint8_t> modelBytes);
   void RequestModelClear();
   bool SubmitEvent(const MidiTrainingEvent& event, std::uint32_t requestId) noexcept;
+  bool WorkerAvailable() const noexcept;
   void SetResyncMilliseconds(double milliseconds) noexcept;
   void SetGlobalSearchEnabled(bool enabled) noexcept;
   bool TryPopResult(NeuralInferenceResult& result) noexcept;

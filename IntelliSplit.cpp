@@ -353,6 +353,9 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 #if defined(WEB_API)
 	, mTrainingDatasetWorker(mTrainingCapture, false)
 	, mNeuralInferenceWorker(false)
+#elif defined(WAM_API)
+	, mTrainingDatasetWorker(mTrainingCapture, false)
+	, mNeuralInferenceWorker(false)
 #else
 	, mTrainingDatasetWorker(mTrainingCapture)
 	, mNeuralInferenceWorker()
@@ -1803,6 +1806,13 @@ void IntelliSplit::ShowUIMessage(const char* message, const char* title)
 
 void IntelliSplit::StartTrainingCapture(intellisplit::TrainingHand hand)
 {
+	if (!mTrainingDatasetWorker.WorkerAvailable())
+	{
+		ShowUIMessage("Training capture and Neural training are unavailable in this Web Audio build.",
+			"IntelliSplit Training");
+		return;
+	}
+
 	const intellisplit::DatasetTrainingState trainingState = mTrainingDatasetWorker.TrainingState();
 	if (trainingState == intellisplit::DatasetTrainingState::Queued ||
 		trainingState == intellisplit::DatasetTrainingState::Training)
@@ -1833,6 +1843,13 @@ void IntelliSplit::StartTrainingCapture(intellisplit::TrainingHand hand)
 
 void IntelliSplit::ToggleTrainingCapturePause()
 {
+	if (!mTrainingDatasetWorker.WorkerAvailable())
+	{
+		ShowUIMessage("Training capture and Neural training are unavailable in this Web Audio build.",
+			"IntelliSplit Training");
+		return;
+	}
+
 	if (!mTrainingCapture.Pause() && !mTrainingCapture.Resume())
 	{
 		ShowUIMessage("Start a RIGHT, LEFT or FULL capture before pausing.", "IntelliSplit Training");
@@ -1857,6 +1874,13 @@ void IntelliSplit::StopTrainingCapture()
 
 void IntelliSplit::StartNativeTraining()
 {
+	if (!mTrainingDatasetWorker.WorkerAvailable())
+	{
+		ShowUIMessage("Neural training is unavailable in this Web Audio build.",
+			"IntelliSplit Training");
+		return;
+	}
+
 	StopTrainingCapture();
 	std::string error;
 	if (!mTrainingDatasetWorker.RequestTraining(error))
@@ -1906,7 +1930,9 @@ void IntelliSplit::RefreshTrainingStatus()
 	intellisplit::TrainingHand hand = intellisplit::TrainingHand::Right;
 	const bool capturing = mTrainingCapture.CurrentHand(hand) && mTrainingCapture.IsCapturing();
 	const char* activity = "IDLE";
-	if (mTrainingDatasetWorker.HasFailed())
+	if (!mTrainingDatasetWorker.WorkerAvailable())
+		activity = "WEB WORKERS UNAVAILABLE";
+	else if (mTrainingDatasetWorker.HasFailed())
 		activity = "MEMORY ERROR";
 	else if (trainingState == intellisplit::DatasetTrainingState::Queued)
 		activity = "TRAIN QUEUED";
@@ -2277,6 +2303,12 @@ bool IntelliSplit::OnMessage(int msgTag, int ctrlTag, int dataSize, const void* 
 		return true;
 	case kWebImportTrainingCsv:
 	{
+		if (!mTrainingDatasetWorker.WorkerAvailable())
+		{
+			ShowUIMessage("CSV import and Neural training are unavailable in this Web Audio build.",
+				"IntelliSplit Training");
+			return true;
+		}
 		constexpr int kMaxCsvTransferBytes = 16 * 1024 * 1024;
 		const char* path = "/tmp/IntelliSplitWebImport.csv";
 		if (!pData || dataSize <= 0 || dataSize > kMaxCsvTransferBytes)
@@ -2299,6 +2331,12 @@ bool IntelliSplit::OnMessage(int msgTag, int ctrlTag, int dataSize, const void* 
 	}
 	case kWebExportTrainingCsv:
 	{
+		if (!mTrainingDatasetWorker.WorkerAvailable())
+		{
+			ShowUIMessage("CSV export is unavailable in this Web Audio build.",
+				"IntelliSplit Training");
+			return true;
+		}
 		const char* path = "/tmp/IntelliSplitWebExport.csv";
 		std::string error;
 		if (!mTrainingDatasetWorker.ExportCsv(path, error))

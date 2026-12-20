@@ -1068,6 +1068,12 @@ bool NeuralInferenceWorker::RequestModelLoad(std::vector<std::uint8_t> modelByte
     return false;
 
   std::lock_guard<std::mutex> lock(mModelMutex);
+  if (!WorkerAvailable())
+  {
+    mModelError = "Neural inference is unavailable because this build cannot start background workers.";
+    mModelStatus.store(NeuralModelStatus::Failed, std::memory_order_release);
+    return false;
+  }
   mPendingModelBytes = std::move(modelBytes);
   mHasPendingModel = true;
   mPendingModelClear = false;
@@ -1082,11 +1088,20 @@ void NeuralInferenceWorker::RequestModelClear()
   mHasPendingModel = true;
   mPendingModelClear = true;
   mModelError.clear();
+  if (!WorkerAvailable())
+  {
+    mMatcher.Clear();
+    mHasPendingModel = false;
+    mPendingModelClear = false;
+  }
   mModelStatus.store(NeuralModelStatus::Empty, std::memory_order_release);
 }
 
 bool NeuralInferenceWorker::SubmitEvent(const MidiTrainingEvent& event, std::uint32_t requestId) noexcept
 {
+  if (!WorkerAvailable())
+    return false;
+
   WorkItem item;
   item.event = event;
   item.requestId = requestId;
@@ -1094,6 +1109,11 @@ bool NeuralInferenceWorker::SubmitEvent(const MidiTrainingEvent& event, std::uin
     return true;
   mDroppedEvents.fetch_add(1, std::memory_order_relaxed);
   return false;
+}
+
+bool NeuralInferenceWorker::WorkerAvailable() const noexcept
+{
+  return mThread.joinable();
 }
 
 void NeuralInferenceWorker::SetResyncMilliseconds(double milliseconds) noexcept

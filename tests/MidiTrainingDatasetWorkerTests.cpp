@@ -55,6 +55,16 @@ int main()
 {
   using namespace intellisplit;
 
+  {
+    MidiTrainingCapture captureWithoutWorker;
+    MidiTrainingDatasetWorker workerWithoutThread(captureWithoutWorker, false);
+    std::string unavailableError;
+    assert(!workerWithoutThread.WorkerAvailable());
+    assert(!workerWithoutThread.RequestTraining(unavailableError));
+    assert(!unavailableError.empty());
+    assert(workerWithoutThread.ClearExamples());
+  }
+
   MidiTrainingCapture capture;
   MidiTrainingDatasetWorker worker(capture);
   assert(capture.Begin(TrainingHand::Right));

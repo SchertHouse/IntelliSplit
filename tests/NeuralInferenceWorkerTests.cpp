@@ -15,6 +15,19 @@ int main()
 {
   using namespace intellisplit;
 
+  {
+    NeuralInferenceWorker workerWithoutThread(false);
+    MidiTrainingEvent unavailableEvent;
+    std::vector<std::uint8_t> modelBytes{1};
+    assert(!workerWithoutThread.WorkerAvailable());
+    assert(!workerWithoutThread.RequestModelLoad(std::move(modelBytes)));
+    assert(workerWithoutThread.ModelStatus() == NeuralModelStatus::Failed);
+    assert(!workerWithoutThread.ModelError().empty());
+    assert(!workerWithoutThread.SubmitEvent(unavailableEvent, 1));
+    workerWithoutThread.RequestModelClear();
+    assert(workerWithoutThread.ModelStatus() == NeuralModelStatus::Empty);
+  }
+
   auto worker = std::make_unique<NeuralInferenceWorker>();
   MidiTrainingEvent event;
   event.type = MidiTrainingEventType::NoteOn;

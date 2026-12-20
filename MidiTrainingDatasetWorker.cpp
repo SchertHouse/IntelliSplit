@@ -140,15 +140,21 @@ bool intellisplit::MidiTrainingDatasetWorker::ClearExamples()
   mCapture.Stop();
   mClearSessionId.store(mCapture.CurrentSessionId(), std::memory_order_release);
   const std::uint64_t request = mClearRequested.fetch_add(1, std::memory_order_acq_rel) + 1;
-  std::unique_lock<std::mutex> lock(mClearMutex);
-  mClearCondition.wait(lock, [this, request] {
-    return mClearCompleted >= request ||
-      mWorkerFailed.load(std::memory_order_acquire) ||
-      mStopRequested.load(std::memory_order_acquire);
-  });
-  if (mClearCompleted < request)
+  if (WorkerAvailable())
+  {
+    std::unique_lock<std::mutex> lock(mClearMutex);
+    mClearCondition.wait(lock, [this, request] {
+      return mClearCompleted >= request ||
+        mWorkerFailed.load(std::memory_order_acquire) ||
+        mStopRequested.load(std::memory_order_acquire);
+    });
+    if (mClearCompleted < request)
+      return false;
+  }
+  else if (!HandleClearRequest())
+  {
     return false;
-  lock.unlock();
+  }
 
   {
     std::lock_guard<std::mutex> resultLock(mTrainingResultMutex);
@@ -165,6 +171,12 @@ bool intellisplit::MidiTrainingDatasetWorker::ClearExamples()
 
 bool intellisplit::MidiTrainingDatasetWorker::RequestTraining(std::string& error)
 {
+  if (!WorkerAvailable())
+  {
+    error = "Neural training is unavailable because this build cannot start background workers.";
+    return false;
+  }
+
   if (mWorkerFailed.load(std::memory_order_acquire) ||
       mStopRequested.load(std::memory_order_acquire))
   {
@@ -216,6 +228,11 @@ bool intellisplit::MidiTrainingDatasetWorker::TakeTrainingResult(
 intellisplit::DatasetTrainingState intellisplit::MidiTrainingDatasetWorker::TrainingState() const noexcept
 {
   return mTrainingState.load(std::memory_order_relaxed);
+}
+
+bool intellisplit::MidiTrainingDatasetWorker::WorkerAvailable() const noexcept
+{
+  return mThread.joinable();
 }
 
 std::uint32_t intellisplit::MidiTrainingDatasetWorker::TrainingProgress() const noexcept
