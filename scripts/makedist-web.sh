@@ -188,6 +188,11 @@ mkdir styles
 cp $IPLUG2_ROOT/IPlug/WEB/Template/styles/style.css styles/style.css
 cat "$PROJECT_ROOT/web/intellisplit-theme.css" >> styles/style.css
 cp $IPLUG2_ROOT/IPlug/WEB/Template/favicon.ico favicon.ico
+cp "$PROJECT_ROOT/web/intellisplit-midi.js" scripts/intellisplit-midi.js
+sed -i.bak '/<\/body>/i\
+    <script src="scripts/intellisplit-midi.js"></script>
+' index.html
+rm index.html.bak
 
 echo MAKING  - WEB WASM MODULE -----------------------------
 

@@ -2565,3 +2565,10 @@ void IntelliSplit::ShowUIMessage(const char* message, const char* title)
 		GetUI()->ShowMessageBox(message, title, kMB_OK);
 }
 #endif
+
+#if !defined(WAM_API) && !defined(WEB_API)
+bool IntelliSplit::OnMessage(int, int, int, const void*)
+{
+	return false;
+}
+#endif

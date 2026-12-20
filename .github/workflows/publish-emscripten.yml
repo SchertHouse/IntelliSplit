@@ -35,12 +35,12 @@ jobs:
           path: iPlug2
           submodules: recursive
 
-      - name: Install iPlug2 dependencies
+      - name: Install iPlug2 WAM dependencies
         shell: bash
         run: |
           set -euo pipefail
-          cd iPlug2/Dependencies
-          bash download-iplug-sdks.sh
+          cd iPlug2/Dependencies/IPlug
+          bash download-wam-sdk.sh
 
       - name: Configure GitHub Pages
         id: pages
