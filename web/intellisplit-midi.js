@@ -2,32 +2,97 @@
   const inputSelect = document.getElementById("midiInSelect");
   const outputSelect = document.getElementById("midiOutSelect");
   const startButton = document.getElementById("startWebAudioButton");
+  const fullscreenButton = document.getElementById("fullScreenButton");
+  const wamContainer = document.getElementById("wam");
+  const canvas = document.getElementById("canvas");
+  const translations = {
+    it: {
+      languageGroup: "Seleziona lingua",
+      languageLabel: "Lingua",
+      switchItalian: "Passa all'italiano",
+      switchEnglish: "Passa all'inglese",
+      start: "Avvia Web Audio",
+      stop: "Ferma Web Audio",
+      fullscreen: "Schermo intero",
+      mainPage: "Pagina principale",
+      mainPageAria: "Torna alla pagina principale",
+      midiInput: "Ingresso MIDI",
+      midiOutput: "Uscita MIDI",
+      selectMidiInput: "Seleziona ingresso MIDI",
+      selectMidiOutput: "Seleziona uscita MIDI",
+      noMidiInput: "Nessun ingresso MIDI disponibile",
+      noMidiOutput: "Nessuna uscita MIDI disponibile",
+      midiUnsupported: "Web MIDI non è supportato da questo browser"
+    },
+    en: {
+      languageGroup: "Select language",
+      languageLabel: "Language",
+      switchItalian: "Switch to Italian",
+      switchEnglish: "Switch to English",
+      start: "Start web audio!",
+      stop: "Stop web audio!",
+      fullscreen: "Fullscreen",
+      mainPage: "Main page",
+      mainPageAria: "Return to the main page",
+      midiInput: "MIDI input",
+      midiOutput: "MIDI output",
+      selectMidiInput: "Select MIDI input",
+      selectMidiOutput: "Select MIDI output",
+      noMidiInput: "No MIDI input devices",
+      noMidiOutput: "No MIDI output devices",
+      midiUnsupported: "Web MIDI is not supported by this browser"
+    }
+  };
+  const preferredLanguage = navigator.languages?.[0] || navigator.language;
+  let currentLanguage = /^it(?:[-_]|$)/i.test(preferredLanguage || "") ? "it" : "en";
+  try {
+    const savedLanguage = window.localStorage.getItem("intellisplit.language");
+    if (savedLanguage === "it" || savedLanguage === "en") currentLanguage = savedLanguage;
+  } catch (error) {
+    console.warn("Unable to read the saved language preference.", error);
+  }
   let midiAccessPromise;
   let midiAccess;
+  let midiAccessError;
   let attachedMidiInput;
   let audioStarting = false;
   let audioStarted = false;
+  let canvasBaseSize;
+  let canvasDisplayScale = 1;
+  let canvasResizeObserver;
+  let canvasResizeInitialized = false;
+  let canvasInputScalingInitialized = false;
+  let popupMenuPositionObserver;
+  let lastCanvasPopupPointer;
 
-  function showUnavailable(select, label, error) {
+  function showUnavailable(select, device, error) {
+    const language = translations[currentLanguage];
+    const label = language[device];
     const option = new Option(
-      error ? `${label}: ${error.message || error.name}` : `No ${label.toLowerCase()} devices`,
+      error
+        ? `${label}: ${error.message || error.name}`
+        : language[device === "midiInput" ? "noMidiInput" : "noMidiOutput"],
       ""
     );
     select.replaceChildren(option);
     select.disabled = true;
   }
 
-  function populateSelect(select, ports, label, onSelect) {
+  function populateSelect(select, ports, device, onSelect) {
+    const language = translations[currentLanguage];
     const previousId = select.value;
     const options = Array.from(ports.values());
-    select.replaceChildren(new Option(`Select ${label.toLowerCase()}`, ""));
+    select.replaceChildren(new Option(
+      language[device === "midiInput" ? "selectMidiInput" : "selectMidiOutput"],
+      ""
+    ));
 
     for (const port of options) {
-      select.appendChild(new Option(port.name || port.manufacturer || label, port.id));
+      select.appendChild(new Option(port.name || port.manufacturer || language[device], port.id));
     }
 
     if (options.length === 0) {
-      showUnavailable(select, label);
+      showUnavailable(select, device);
       onSelect(null);
       return;
     }
@@ -45,13 +110,13 @@
     if (!midiAccess) return;
 
     const wam = window.IntelliSplit_WAM;
-    populateSelect(inputSelect, midiAccess.inputs, "MIDI input", (port) => {
+    populateSelect(inputSelect, midiAccess.inputs, "midiInput", (port) => {
       if (wam && audioStarted && port && attachedMidiInput !== port) {
         wam.midiIn = port;
         attachedMidiInput = port;
       }
     });
-    populateSelect(outputSelect, midiAccess.outputs, "MIDI output", (port) => {
+    populateSelect(outputSelect, midiAccess.outputs, "midiOutput", (port) => {
       if (wam && audioStarted) wam.midiOut = port;
     });
   }
@@ -60,34 +125,292 @@
     if (midiAccessPromise) return midiAccessPromise;
 
     if (!navigator.requestMIDIAccess) {
-      const error = new Error("Web MIDI is not supported by this browser");
-      showUnavailable(inputSelect, "MIDI input", error);
-      showUnavailable(outputSelect, "MIDI output", error);
-      return Promise.reject(error);
+      midiAccessError = new Error(translations[currentLanguage].midiUnsupported);
+      showUnavailable(inputSelect, "midiInput", midiAccessError);
+      showUnavailable(outputSelect, "midiOutput", midiAccessError);
+      return Promise.reject(midiAccessError);
     }
 
     try {
       midiAccessPromise = navigator.requestMIDIAccess().then(
         (access) => {
           midiAccess = access;
+          midiAccessError = null;
           midiAccess.onstatechange = refreshMidiDevices;
           refreshMidiDevices();
           return access;
         },
         (error) => {
           midiAccessPromise = null;
-          showUnavailable(inputSelect, "MIDI input", error);
-          showUnavailable(outputSelect, "MIDI output", error);
+          midiAccessError = error;
+          showUnavailable(inputSelect, "midiInput", error);
+          showUnavailable(outputSelect, "midiOutput", error);
           throw error;
         }
       );
     } catch (error) {
-      showUnavailable(inputSelect, "MIDI input", error);
-      showUnavailable(outputSelect, "MIDI output", error);
+      midiAccessError = error;
+      showUnavailable(inputSelect, "midiInput", error);
+      showUnavailable(outputSelect, "midiOutput", error);
       return Promise.reject(error);
     }
 
     return midiAccessPromise;
+  }
+
+  function resizeCanvasToFit() {
+    if (!canvas || !wamContainer || wamContainer.hidden) return;
+
+    if (!canvasBaseSize) {
+      canvasBaseSize = {
+        width: Number.parseFloat(canvas.style.width),
+        height: Number.parseFloat(canvas.style.height)
+      };
+      if (!canvasBaseSize.width || !canvasBaseSize.height) {
+        canvasBaseSize = null;
+        return;
+      }
+    }
+
+    const availableWidth = wamContainer.clientWidth;
+    const availableHeight = wamContainer.clientHeight;
+    if (availableWidth <= 0 || availableHeight <= 0) return;
+
+    canvasDisplayScale = Math.min(
+      availableWidth / canvasBaseSize.width,
+      availableHeight / canvasBaseSize.height
+    );
+    canvas.style.width = `${canvasBaseSize.width * canvasDisplayScale}px`;
+    canvas.style.height = `${canvasBaseSize.height * canvasDisplayScale}px`;
+  }
+
+  function scaleGraphicsCallback(name, coordinateIndices) {
+    const module = window.Module;
+    const callback = module && module[name];
+    if (typeof callback !== "function" || callback.isResponsiveCanvasCallback) return;
+
+    const scaledCallback = function (...args) {
+      for (const index of coordinateIndices) {
+        if (typeof args[index] === "number") {
+          args[index] /= canvasDisplayScale;
+        }
+      }
+      return callback.apply(this, args);
+    };
+    scaledCallback.isResponsiveCanvasCallback = true;
+    module[name] = scaledCallback;
+  }
+
+  function installCanvasInputScaling() {
+    if (canvasInputScalingInitialized || !canvasBaseSize) return;
+    canvasInputScalingInitialized = true;
+
+    function getCanvasScales() {
+      const rect = canvas.getBoundingClientRect();
+      return {
+        rect,
+        x: rect.width / canvasBaseSize.width,
+        y: rect.height / canvasBaseSize.height
+      };
+    }
+
+    function toCanvasCoordinate(value, rectOrigin, scale) {
+      return (rectOrigin | 0) + (value - rectOrigin) / scale;
+    }
+
+    function scaleMouseEvent(event) {
+      if (event.target !== canvas) return;
+
+      const {rect, x, y} = getCanvasScales();
+      if (x <= 0 || y <= 0) return;
+      if (event.type === "mouseup") {
+        lastCanvasPopupPointer = {
+          x: (event.clientX - rect.left) / x,
+          y: (event.clientY - rect.top) / y,
+          timestamp: Date.now()
+        };
+      }
+
+      // Emscripten's normal DOM callbacks do not compensate for CSS-only canvas scaling.
+      Object.defineProperty(event, "clientX", {
+        configurable: true,
+        value: toCanvasCoordinate(event.clientX, rect.left, x)
+      });
+      Object.defineProperty(event, "clientY", {
+        configurable: true,
+        value: toCanvasCoordinate(event.clientY, rect.top, y)
+      });
+
+      if (typeof event.movementX === "number") {
+        Object.defineProperty(event, "movementX", {
+          configurable: true,
+          value: event.movementX / x
+        });
+      }
+      if (typeof event.movementY === "number") {
+        Object.defineProperty(event, "movementY", {
+          configurable: true,
+          value: event.movementY / y
+        });
+      }
+    }
+
+    function scaleTouchEvent(event) {
+      if (event.target !== canvas) return;
+
+      const {rect, x, y} = getCanvasScales();
+      if (x <= 0 || y <= 0) return;
+      if (event.type === "touchend" && event.changedTouches.length > 0) {
+        const touch = event.changedTouches[0];
+        lastCanvasPopupPointer = {
+          x: (touch.clientX - rect.left) / x,
+          y: (touch.clientY - rect.top) / y,
+          timestamp: Date.now()
+        };
+      }
+
+      const mappedTouches = new Map();
+      const mapTouchList = (touchList) => Array.from(touchList, (touch) => {
+        if (!mappedTouches.has(touch.identifier)) {
+          mappedTouches.set(touch.identifier, {
+            identifier: touch.identifier,
+            screenX: touch.screenX,
+            screenY: touch.screenY,
+            clientX: toCanvasCoordinate(touch.clientX, rect.left, x),
+            clientY: toCanvasCoordinate(touch.clientY, rect.top, y),
+            pageX: touch.pageX,
+            pageY: touch.pageY,
+            isChanged: 0,
+            onTarget: 0
+          });
+        }
+        return mappedTouches.get(touch.identifier);
+      });
+
+      for (const property of ["touches", "changedTouches", "targetTouches"]) {
+        Object.defineProperty(event, property, {
+          configurable: true,
+          value: mapTouchList(event[property])
+        });
+      }
+    }
+
+    for (const type of ["mousedown", "mouseup", "mousemove", "mouseenter", "mouseleave", "wheel"]) {
+      document.addEventListener(type, scaleMouseEvent, true);
+    }
+    for (const type of ["touchstart", "touchend", "touchmove", "touchcancel"]) {
+      document.addEventListener(type, scaleTouchEvent, true);
+    }
+  }
+
+  function installPopupMenuPositioning() {
+    if (
+      popupMenuPositionObserver ||
+      !window.MutationObserver ||
+      !document.body ||
+      !canvasBaseSize
+    ) return;
+
+    const adjustedPanels = new WeakSet();
+    const adjustPanelPosition = (panel) => {
+      if (panel.dataset.depth !== "0" || adjustedPanels.has(panel)) return;
+
+      const rect = canvas.getBoundingClientRect();
+      const scaleX = rect.width / canvasBaseSize.width;
+      const scaleY = rect.height / canvasBaseSize.height;
+      if (scaleX <= 0 || scaleY <= 0) return;
+
+      const panelRect = panel.getBoundingClientRect();
+      const left = rect.left + (Number.parseFloat(panel.style.left) - rect.left) * scaleX;
+      let top = rect.top + (Number.parseFloat(panel.style.top) - rect.top) * scaleY;
+      if (!Number.isFinite(left) || !Number.isFinite(top)) return;
+      if (lastCanvasPopupPointer && Date.now() - lastCanvasPopupPointer.timestamp < 500) {
+        top = Math.max(top, rect.top + (lastCanvasPopupPointer.y + 11) * scaleY);
+      }
+      panel.style.left = `${Math.round(Math.max(4, Math.min(
+        left,
+        window.innerWidth - panelRect.width - 4
+      )))}px`;
+      panel.style.top = `${Math.round(Math.max(4, Math.min(
+        top,
+        window.innerHeight - panelRect.height - 4
+      )))}px`;
+      adjustedPanels.add(panel);
+    };
+
+    const inspectAddedNode = (node) => {
+      if (node.nodeType !== 1) return;
+
+      if (node.matches(".iplug-popup-menu__panel[data-depth='0']")) {
+        adjustPanelPosition(node);
+      }
+      node.querySelectorAll(".iplug-popup-menu__panel[data-depth='0']").forEach(
+        adjustPanelPosition
+      );
+    };
+
+    popupMenuPositionObserver = new window.MutationObserver((records) => {
+      for (const record of records) {
+        for (const node of record.addedNodes) {
+          inspectAddedNode(node);
+        }
+      }
+    });
+    popupMenuPositionObserver.observe(document.body, {childList: true, subtree: true});
+  }
+
+  function installResponsiveCanvas() {
+    if (!canvas || !wamContainer) return;
+
+    resizeCanvasToFit();
+    installPopupMenuPositioning();
+    if (canvas.getRootNode().constructor.name === "ShadowRoot") {
+      scaleGraphicsCallback("_iGraphicsMouseCallback", [2, 3, 4, 5]);
+      scaleGraphicsCallback("_iGraphicsWheelCallback", [1, 2]);
+      scaleGraphicsCallback("_iGraphicsTouchCallback", [3, 4, 5, 6]);
+    } else {
+      installCanvasInputScaling();
+    }
+
+    if (canvasResizeInitialized) return;
+    canvasResizeInitialized = true;
+    if (window.ResizeObserver) {
+      canvasResizeObserver = new window.ResizeObserver(resizeCanvasToFit);
+      canvasResizeObserver.observe(wamContainer);
+    } else {
+      window.addEventListener("resize", resizeCanvasToFit);
+    }
+  }
+
+  // The iPlug template reloads these classic scripts on every start.
+  let wamScriptsLoaded = false;
+  if (document.head) {
+    const appendHeadChild = document.head.appendChild;
+    document.head.appendChild = function (script) {
+      if (!script || typeof script.src !== "string") {
+        return appendHeadChild.call(this, script);
+      }
+
+      const src = script.src;
+      const isWamScript =
+        src.endsWith("/scripts/wam-controller.js") ||
+        src.endsWith("/scripts/IntelliSplit-awn.js");
+
+      if (wamScriptsLoaded && isWamScript) {
+        Promise.resolve().then(() => script.onload?.());
+        return script;
+      }
+
+      if (src.endsWith("/scripts/IntelliSplit-awn.js")) {
+        const onload = script.onload;
+        script.onload = function (...args) {
+          wamScriptsLoaded = true;
+          return onload.apply(this, args);
+        };
+      }
+
+      return appendHeadChild.call(this, script);
+    };
   }
 
   const originalStartWebAudio = window.startWebAudio;
@@ -97,7 +420,8 @@
     audioStarting = false;
     audioStarted = true;
     const result = originalConnectionsDone.apply(this, args);
-    startButton.textContent = "Stop web audio!";
+    installResponsiveCanvas();
+    startButton.textContent = translations[currentLanguage].stop;
     startButton.disabled = false;
     return result;
   };
@@ -151,10 +475,10 @@
       }
     }
 
-    document.getElementById("wam").hidden = true;
+    wamContainer.hidden = true;
     inputSelect.disabled = true;
     outputSelect.disabled = true;
-    startButton.textContent = "Start web audio!";
+    startButton.textContent = translations[currentLanguage].start;
     startButton.disabled = false;
   }
 
@@ -183,10 +507,86 @@
   const mainPageLink = document.createElement("a");
   mainPageLink.id = "mainPageButton";
   mainPageLink.href = "../";
-  mainPageLink.textContent = "Main page";
-  mainPageLink.setAttribute("aria-label", "Return to the main page");
-  document.getElementById("buttons").insertBefore(
-    mainPageLink,
-    document.getElementById("progress")
-  );
+  const mainPageIcon = document.createElementNS("http://www.w3.org/2000/svg", "svg");
+  mainPageIcon.setAttribute("class", "exit-icon");
+  mainPageIcon.setAttribute("viewBox", "0 0 24 24");
+  mainPageIcon.setAttribute("aria-hidden", "true");
+  mainPageIcon.setAttribute("focusable", "false");
+  const mainPageIconPath = document.createElementNS("http://www.w3.org/2000/svg", "path");
+  mainPageIconPath.setAttribute("d", "M13 4H4v16h9M10 12h10m-4-4 4 4-4 4");
+  mainPageIconPath.setAttribute("fill", "none");
+  mainPageIconPath.setAttribute("stroke", "currentColor");
+  mainPageIconPath.setAttribute("stroke-linecap", "round");
+  mainPageIconPath.setAttribute("stroke-linejoin", "round");
+  mainPageIconPath.setAttribute("stroke-width", "2");
+  mainPageIcon.appendChild(mainPageIconPath);
+  const mainPageLabel = document.createElement("span");
+  mainPageLink.appendChild(mainPageIcon);
+  mainPageLink.appendChild(mainPageLabel);
+  const languageSwitcher = document.createElement("div");
+  languageSwitcher.className = "language-switcher";
+  languageSwitcher.setAttribute("role", "group");
+  const languageLabel = document.createElement("span");
+  languageLabel.className = "language-switcher-label";
+  languageSwitcher.appendChild(languageLabel);
+
+  const languageButtons = ["it", "en"].map((language) => {
+    const button = document.createElement("button");
+    button.type = "button";
+    button.className = "language-button";
+    button.textContent = language.toUpperCase();
+    button.setAttribute("data-language", language);
+    button.addEventListener("click", () => {
+      setLanguage(language);
+      try {
+        window.localStorage.setItem("intellisplit.language", language);
+      } catch (error) {
+        console.warn("Unable to save the language preference.", error);
+      }
+    });
+    languageSwitcher.appendChild(button);
+    return button;
+  });
+
+  const footerControls = document.createElement("footer");
+  footerControls.id = "footerControls";
+  footerControls.appendChild(mainPageLink);
+  footerControls.appendChild(fullscreenButton);
+  footerControls.appendChild(languageSwitcher);
+  document.body.appendChild(footerControls);
+
+  function setLanguage(language) {
+    currentLanguage = language;
+    const labels = translations[language];
+    document.documentElement.lang = language;
+    startButton.textContent = audioStarted ? labels.stop : labels.start;
+    fullscreenButton.textContent = labels.fullscreen;
+    mainPageLabel.textContent = labels.mainPage;
+    mainPageLink.setAttribute("aria-label", labels.mainPageAria);
+    languageSwitcher.setAttribute("aria-label", labels.languageGroup);
+    languageLabel.textContent = labels.languageLabel;
+    languageButtons.forEach((button) => {
+      button.setAttribute(
+        "aria-label",
+        button.dataset.language === "it" ? labels.switchItalian : labels.switchEnglish
+      );
+      button.setAttribute("aria-pressed", String(button.dataset.language === language));
+    });
+
+    if (midiAccess) {
+      refreshMidiDevices();
+      if (!audioStarted) {
+        inputSelect.disabled = true;
+        outputSelect.disabled = true;
+      }
+    } else if (midiAccessError) {
+      showUnavailable(inputSelect, "midiInput", midiAccessError);
+      showUnavailable(outputSelect, "midiOutput", midiAccessError);
+    } else {
+      inputSelect.replaceChildren(new Option(labels.selectMidiInput, ""));
+      outputSelect.replaceChildren(new Option(labels.selectMidiOutput, ""));
+    }
+  }
+
+  setLanguage(currentLanguage);
 })();

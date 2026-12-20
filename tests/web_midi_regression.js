@@ -27,14 +27,43 @@ class FakeOption {
   }
 }
 
+function makeFakeElement() {
+  return {
+    children: [],
+    dataset: {},
+    attributes: {},
+    listeners: {},
+    setAttribute(name, value) {
+      this.attributes[name] = value;
+      if (name.startsWith("data-")) {
+        const key = name.slice(5).replace(/-([a-z])/g, (_, letter) => letter.toUpperCase());
+        this.dataset[key] = value;
+      }
+    },
+    getAttribute(name) {
+      return this.attributes[name] ?? null;
+    },
+    addEventListener(name, callback) {
+      this.listeners[name] = callback;
+    },
+    appendChild(child) {
+      this.children.push(child);
+      return child;
+    }
+  };
+}
+
 async function main() {
   const inputSelect = new FakeSelect();
   const outputSelect = new FakeSelect();
   const startButton = {textContent: "Start web audio!", disabled: false};
   const progress = {};
   const buttons = {
+    children: [],
     insertBefore(element) {
-      this.mainPageLink = element;
+      this.children.push(element);
+      if (element.id === "mainPageButton")
+        this.mainPageLink = element;
     }
   };
   const input = {
@@ -70,6 +99,10 @@ async function main() {
   };
   const window = {
     startWebAudio() {},
+    localStorage: {
+      getItem: () => null,
+      setItem() {}
+    },
     connectionsDone() {
       this.initMidiComboBox();
     },
@@ -80,14 +113,23 @@ async function main() {
   };
   const context = vm.createContext({
     document: {
+      body: {appendChild() {}},
       getElementById: (id) => ({
         midiInSelect: inputSelect,
         midiOutSelect: outputSelect,
         startWebAudioButton: startButton,
+        fullScreenButton: {textContent: "Fullscreen"},
         buttons,
         progress
       })[id],
-      createElement: () => ({setAttribute() {}})
+      createElement: makeFakeElement,
+      createElementNS(namespace, tagName) {
+        const element = makeFakeElement();
+        element.tagName = tagName;
+        element.namespaceURI = namespace;
+        return element;
+      },
+      documentElement: {lang: "en"}
     },
     navigator,
     window,

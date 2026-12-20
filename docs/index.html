@@ -342,6 +342,16 @@
       box-shadow: 0 8px 26px rgba(230, 143, 55, 0.2);
     }
 
+    .button-online {
+      background: var(--teal);
+      color: #102426;
+    }
+
+    .button-online:hover {
+      background: #68eee7;
+      box-shadow: 0 8px 26px rgba(54, 226, 218, 0.2);
+    }
+
     .button:focus-visible,
     .text-link:focus-visible,
     .brand:focus-visible {
@@ -1190,7 +1200,13 @@
                 <path d="M10 2.75v9.5m0 0 3.5-3.5M10 12.25l-3.5-3.5M3.5 13.5v3h13v-3" stroke="currentColor" stroke-width="1.7" stroke-linecap="round" stroke-linejoin="round" />
               </svg>
             </a>
-            <a class="text-link" href="./enscripten/" aria-label="Apri IntelliSplit online" data-i18n="hero.online" data-i18n-aria-label="download.online">Prova la versione online</a>
+            <a class="button button-online" href="./enscripten/" aria-label="Apri IntelliSplit online" data-i18n="hero.online" data-i18n-aria-label="download.online">
+              <span data-i18n="hero.online">Prova la versione online</span>
+              <svg viewBox="0 0 20 20" fill="none" aria-hidden="true">
+                <circle cx="10" cy="10" r="8" stroke="currentColor" stroke-width="1.5" />
+                <path d="M2 10h16M10 2c2 2.2 3 4.9 3 8s-1 5.8-3 8c-2-2.2-3-4.9-3-8s1-5.8 3-8Z" stroke="currentColor" stroke-width="1.3" />
+              </svg>
+            </a>
             <a class="text-link" href="#features" data-i18n="hero.features">Scopri le funzioni</a>
           </div>
           <p class="format-note" data-i18n="hero.formats">VST3 Windows · VST3 macOS · AU macOS · Web</p>
