@@ -7,7 +7,7 @@
       "request": "launch",
       "program": "${env:LOCALAPPDATA}\\Programs\\Cantabile\\Cantabile.exe",
       "args": [
-        "${workspaceFolder}\\..\\..\\debug.cantabileSong"
+        "${env:LOCALAPPDATA}\\Temp\\IntelliSplit-Cantabile\\debug.cantabileSong"
       ],
       "cwd": "${workspaceFolder}",
       "stopAtEntry": false,

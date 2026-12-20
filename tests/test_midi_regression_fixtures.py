@@ -1,20 +1,30 @@
+import re
 import unittest
 from pathlib import Path
 
 
 FIXTURE_DIR = Path(__file__).parent / "fixtures" / "midi"
 TEMPLATE_TYPES = {"LEFT", "RIGHT", "FULL"}
+FIXTURE_FILENAME = re.compile(
+    r"(?P<piece>.+)_(?P<template>LEFT|RIGHT|FULL)(?:_(?P<take>\d+))?"
+)
 
 
 def _find_pieces():
     pieces = {}
     invalid_filenames = []
     for path in FIXTURE_DIR.glob("*.mid"):
-        piece_id, separator, template_type = path.stem.rpartition("_")
-        if not separator or not piece_id or template_type not in TEMPLATE_TYPES:
+        match = FIXTURE_FILENAME.fullmatch(path.stem)
+        if match is None:
             invalid_filenames.append(path.name)
             continue
-        pieces.setdefault(piece_id, {})[template_type] = path
+        group_id = (match.group("piece"), match.group("take") or "")
+        template_type = match.group("template")
+        templates = pieces.setdefault(group_id, {})
+        if template_type in templates:
+            invalid_filenames.append(path.name)
+            continue
+        templates[template_type] = path
     return pieces, invalid_filenames
 
 

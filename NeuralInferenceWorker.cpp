@@ -18,9 +18,14 @@ namespace intellisplit
 {
 namespace
 {
-constexpr std::size_t kMatcherWindowSize = 8;
 constexpr std::size_t kMatcherBeamWidth = 64;
-constexpr double kMatcherGapPenalty = 0.75;
+constexpr double kMatcherGapPenalty = 0.65;
+constexpr double kMatcherInsertionPenalty = 0.65;
+constexpr std::size_t kMatcherMaximumTargetSkip = 24;
+constexpr int kMatcherMaximumPitchDifference = 3;
+constexpr double kMatcherPitchCostPerSemitone = 0.12;
+constexpr double kMatcherTimingCostScale = 0.02;
+constexpr double kMatcherChordReorderPenalty = 0.15;
 constexpr double kMatcherPositionPenaltyPerNote = 0.03;
 constexpr std::size_t kGlobalSearchWindowSize = 8;
 constexpr std::size_t kGlobalSearchMinimumNotes = 8;
@@ -31,6 +36,7 @@ constexpr double kGlobalSearchMinimumMargin = 0.1;
 constexpr double kGlobalSearchPositionPenaltyPerNote = 0.03;
 constexpr double kGlobalSearchMaximumPositionPenalty = 0.3;
 constexpr std::size_t kTrajectoryLookAheadNotes = 16;
+constexpr double kMatcherChordToleranceMilliseconds = 15.0;
 std::atomic<std::uint32_t> gProgressLogInstance{0};
 
 struct TimingObservation
@@ -40,7 +46,7 @@ struct TimingObservation
 };
 
 double TempoAdaptiveTimingCost(
-  const std::array<TimingObservation, kMatcherWindowSize - 1>& observations,
+  const std::array<TimingObservation, kGlobalSearchWindowSize - 1>& observations,
   std::size_t count) noexcept
 {
   if (count == 0)
@@ -84,7 +90,7 @@ double TempoAdaptiveTimingCost(
 }
 
 void AddTimingObservation(
-  std::array<TimingObservation, kMatcherWindowSize - 1>& observations,
+  std::array<TimingObservation, kGlobalSearchWindowSize - 1>& observations,
   std::size_t& count,
   std::size_t position,
   std::uint64_t liveInterval,
@@ -123,7 +129,6 @@ bool NeuralSequenceMatcher::LoadModel(
 void NeuralSequenceMatcher::Clear() noexcept
 {
   mModel.targetNotes.clear();
-  mLiveNotes.clear();
   mGlobalSearchNotes.clear();
   mAlignmentStates.clear();
   mLiveEventCount = 0;
@@ -137,7 +142,6 @@ void NeuralSequenceMatcher::Clear() noexcept
 void NeuralSequenceMatcher::Reset(double sampleRate) noexcept
 {
   mSampleRate = sampleRate > 0.0 ? sampleRate : 48000.0;
-  mLiveNotes.clear();
   mGlobalSearchNotes.clear();
   mAlignmentStates = {AlignmentState{}};
   mLiveEventCount = 0;
@@ -169,7 +173,6 @@ void NeuralSequenceMatcher::ObserveEvent(const MidiTrainingEvent& event) noexcep
       event.sampleTime >= mLastEventSampleTime &&
       event.sampleTime - mLastEventSampleTime >= resyncSilenceSamples)
   {
-    mLiveNotes.clear();
     mGlobalSearchNotes.clear();
     mAlignmentStates = {AlignmentState{}};
     mLiveEventCount = 0;
@@ -341,75 +344,173 @@ bool NeuralSequenceMatcher::Match(
 
   mCandidateCursor = mTargetCursor;
   ++mLiveEventCount;
-  mLiveNotes.push_back({event.sampleTime, event.data1, event.data2});
   mGlobalSearchNotes.push_back({event.sampleTime, event.data1, event.data2});
-  std::stable_sort(mLiveNotes.begin(), mLiveNotes.end(),
-    [](const LiveNote& left, const LiveNote& right) {
-      return left.sampleTime < right.sampleTime;
-    });
   std::stable_sort(mGlobalSearchNotes.begin(), mGlobalSearchNotes.end(),
     [](const LiveNote& left, const LiveNote& right) {
       return left.sampleTime < right.sampleTime;
     });
-  if (mLiveNotes.size() > kMatcherWindowSize)
-    mLiveNotes.erase(mLiveNotes.begin(), mLiveNotes.end() - kMatcherWindowSize);
   if (mGlobalSearchNotes.size() > kGlobalSearchWindowSize * 2)
     mGlobalSearchNotes.erase(
       mGlobalSearchNotes.begin(),
       mGlobalSearchNotes.end() - kGlobalSearchWindowSize * 2);
-  const std::size_t windowSize = std::min(kMatcherWindowSize, mLiveNotes.size());
+
+  const double sampleRate = event.sampleRate > 0.0 ? event.sampleRate : mSampleRate;
+  const std::uint64_t chordTolerance = static_cast<std::uint64_t>(
+    std::max(1.0, sampleRate * kMatcherChordToleranceMilliseconds / 1000.0));
+  const auto findTargetGroup = [this, chordTolerance](
+    std::size_t targetIndex,
+    std::size_t& groupStart,
+    std::size_t& groupEnd) {
+    const std::uint64_t anchorTime = mModel.targetNotes[targetIndex].sampleTime;
+    groupStart = targetIndex;
+    const std::size_t earliestGroupStart =
+      targetIndex >= 63 ? targetIndex - 63 : 0;
+    while (groupStart > earliestGroupStart &&
+        anchorTime - mModel.targetNotes[groupStart - 1].sampleTime <= chordTolerance)
+      --groupStart;
+    groupEnd = targetIndex + 1;
+    const std::size_t latestGroupEnd =
+      std::min(mModel.targetNotes.size(), groupStart + 64);
+    while (groupEnd < latestGroupEnd &&
+        mModel.targetNotes[groupEnd].sampleTime - anchorTime <= chordTolerance)
+      ++groupEnd;
+  };
+  const auto countUnmatchedGroupNotes = [](const AlignmentState& state) {
+    std::size_t unmatched = 0;
+    for (std::size_t index = 0; index < state.targetGroupEnd - state.targetGroupStart; ++index)
+    {
+      if ((state.matchedTargetMask & (std::uint64_t{1} << index)) == 0)
+        ++unmatched;
+    }
+    return unmatched;
+  };
+
   std::vector<AlignmentState> nextStates;
-  nextStates.reserve(mAlignmentStates.size() * 2);
+  nextStates.reserve(mAlignmentStates.size() * (kMatcherMaximumTargetSkip + 2));
   for (const AlignmentState& state : mAlignmentStates)
   {
-    // Local alignment advances only to the next FULL note; global search handles resyncs.
-    const std::size_t targetIndex = mTargetCursor;
-    if (targetIndex < mModel.targetNotes.size() &&
-        targetIndex + 1 >= windowSize &&
-        mModel.targetNotes[targetIndex].pitch == event.data1)
+    AlignmentState base = state;
+    const bool sameLiveOnset = state.hasLastMatch &&
+      event.sampleTime >= state.lastLiveSampleTime &&
+      event.sampleTime - state.lastLiveSampleTime <= chordTolerance;
+    if (base.hasOpenTargetGroup && !sameLiveOnset)
     {
-      const std::size_t targetStart = targetIndex + 1 - windowSize;
-      const std::size_t liveStart = mLiveNotes.size() - windowSize;
-      double cost = state.cost;
-      std::array<TimingObservation, kMatcherWindowSize - 1> timingObservations{};
-      std::size_t timingObservationCount = 0;
-      for (std::size_t offset = 0; offset < windowSize; ++offset)
-      {
-        const LiveNote& live = mLiveNotes[liveStart + offset];
-        const NeuralSequenceNote& target = mModel.targetNotes[targetStart + offset];
-        cost += static_cast<double>(std::abs(
-          static_cast<int>(live.pitch) - static_cast<int>(target.pitch)));
-        cost += 0.1 * static_cast<double>(std::abs(
-          static_cast<int>(live.velocity) - static_cast<int>(target.velocity))) / 127.0;
-        if (offset > 0)
-        {
-          const LiveNote& previousLive = mLiveNotes[liveStart + offset - 1];
-          const NeuralSequenceNote& previousTarget =
-            mModel.targetNotes[targetStart + offset - 1];
-          AddTimingObservation(
-            timingObservations,
-            timingObservationCount,
-            offset - 1,
-            live.sampleTime - previousLive.sampleTime,
-            target.sampleTime - previousTarget.sampleTime);
-        }
-      }
-      cost += TempoAdaptiveTimingCost(
-        timingObservations, timingObservationCount);
-      cost += static_cast<double>(targetIndex >= state.targetCursor
-        ? targetIndex - state.targetCursor : state.targetCursor - targetIndex) *
-        kMatcherPositionPenaltyPerNote;
-      AlignmentState next;
-      next.targetCursor = targetIndex + 1;
-      next.cost = cost;
-      next.matchedEventCount = mLiveEventCount;
-      next.matchedWindowSize = windowSize;
-      nextStates.push_back(next);
+      base.cost += static_cast<double>(countUnmatchedGroupNotes(base)) *
+        kMatcherGapPenalty;
+      base.hasOpenTargetGroup = false;
+      base.matchedTargetMask = 0;
+      base.targetGroupStart = 0;
+      base.targetGroupEnd = 0;
     }
 
-    AlignmentState skipped = state;
-    skipped.cost += kMatcherGapPenalty;
-    nextStates.push_back(skipped);
+    AlignmentState inserted = base;
+    inserted.cost += kMatcherInsertionPenalty;
+    nextStates.push_back(inserted);
+
+    if (sameLiveOnset && base.hasOpenTargetGroup)
+    {
+      const std::size_t groupSize = base.targetGroupEnd - base.targetGroupStart;
+      for (std::size_t index = 0; index < groupSize; ++index)
+      {
+        const std::uint64_t bit = std::uint64_t{1} << index;
+        if ((base.matchedTargetMask & bit) != 0)
+          continue;
+        const std::size_t targetIndex = base.targetGroupStart + index;
+        const int pitchDifference = std::abs(
+          static_cast<int>(event.data1) -
+          static_cast<int>(mModel.targetNotes[targetIndex].pitch));
+        if (pitchDifference > kMatcherMaximumPitchDifference)
+          continue;
+
+        std::size_t unmatchedBefore = 0;
+        for (std::size_t preceding = 0; preceding < index; ++preceding)
+        {
+          if ((base.matchedTargetMask & (std::uint64_t{1} << preceding)) == 0)
+            ++unmatchedBefore;
+        }
+        AlignmentState matched = base;
+        matched.cost += pitchDifference * kMatcherPitchCostPerSemitone +
+          unmatchedBefore * kMatcherChordReorderPenalty;
+        matched.matchedTargetMask |= bit;
+        matched.matchedEventCount = mLiveEventCount;
+        matched.lastTargetIndex = targetIndex;
+        matched.lastLiveSampleTime = event.sampleTime;
+        matched.hasLastMatch = true;
+        nextStates.push_back(matched);
+      }
+    }
+    else
+    {
+      const std::size_t targetEnd = std::min(
+        mModel.targetNotes.size(),
+        base.targetCursor + kMatcherMaximumTargetSkip + 1);
+      for (std::size_t targetIndex = base.targetCursor;
+           targetIndex < targetEnd; ++targetIndex)
+      {
+        const int pitchDifference = std::abs(
+          static_cast<int>(event.data1) -
+          static_cast<int>(mModel.targetNotes[targetIndex].pitch));
+        if (pitchDifference > kMatcherMaximumPitchDifference)
+          continue;
+
+        std::size_t groupStart = 0;
+        std::size_t groupEnd = 0;
+        findTargetGroup(targetIndex, groupStart, groupEnd);
+        groupStart = std::max(groupStart, base.targetCursor);
+        const std::size_t groupOffset = targetIndex - groupStart;
+        if (groupOffset >= 64)
+          continue;
+
+        double timingCost = 0.0;
+        double logTempoRatio = base.logTempoRatio;
+        bool hasTempoRatio = base.hasTempoRatio;
+        if (base.hasLastMatch &&
+            event.sampleTime > base.lastLiveSampleTime &&
+            mModel.targetNotes[targetIndex].sampleTime >
+              mModel.targetNotes[base.lastTargetIndex].sampleTime)
+        {
+          const double observedLogTempoRatio =
+            std::log(static_cast<double>(
+              event.sampleTime - base.lastLiveSampleTime)) -
+            std::log(static_cast<double>(
+              mModel.targetNotes[targetIndex].sampleTime -
+              mModel.targetNotes[base.lastTargetIndex].sampleTime));
+          if (hasTempoRatio)
+          {
+            timingCost = std::min(
+              std::abs(observedLogTempoRatio - logTempoRatio), 4.0) *
+              kMatcherTimingCostScale;
+            logTempoRatio = 0.9 * logTempoRatio + 0.1 * observedLogTempoRatio;
+          }
+          else
+          {
+            logTempoRatio = observedLogTempoRatio;
+            hasTempoRatio = true;
+          }
+        }
+
+        AlignmentState matched = base;
+        matched.cost +=
+          static_cast<double>(groupStart - base.targetCursor) * kMatcherGapPenalty +
+          pitchDifference * kMatcherPitchCostPerSemitone +
+          groupOffset * kMatcherChordReorderPenalty +
+          std::abs(static_cast<double>(targetIndex) -
+            static_cast<double>(mTargetCursor)) * kMatcherPositionPenaltyPerNote +
+          timingCost;
+        matched.targetCursor = groupEnd;
+        matched.targetGroupStart = groupStart;
+        matched.targetGroupEnd = groupEnd;
+        matched.matchedTargetMask = std::uint64_t{1} << groupOffset;
+        matched.logTempoRatio = logTempoRatio;
+        matched.hasTempoRatio = hasTempoRatio;
+        matched.hasOpenTargetGroup = true;
+        matched.matchedEventCount = mLiveEventCount;
+        matched.lastTargetIndex = targetIndex;
+        matched.lastLiveSampleTime = event.sampleTime;
+        matched.hasLastMatch = true;
+        nextStates.push_back(matched);
+      }
+    }
   }
 
   if (nextStates.empty())
@@ -429,7 +530,11 @@ bool NeuralSequenceMatcher::Match(
     const auto duplicate = std::find_if(pruned.begin(), pruned.end(),
       [&state](const AlignmentState& candidate) {
         return candidate.targetCursor == state.targetCursor &&
-          candidate.matchedEventCount == state.matchedEventCount;
+          candidate.matchedEventCount == state.matchedEventCount &&
+          candidate.targetGroupStart == state.targetGroupStart &&
+          candidate.targetGroupEnd == state.targetGroupEnd &&
+          candidate.matchedTargetMask == state.matchedTargetMask &&
+          candidate.lastTargetIndex == state.lastTargetIndex;
       });
     if (duplicate == pruned.end())
       pruned.push_back(state);
@@ -440,7 +545,11 @@ bool NeuralSequenceMatcher::Match(
       std::find_if(pruned.begin(), pruned.end(),
         [&bestCurrentMatch](const AlignmentState& state) {
           return state.targetCursor == bestCurrentMatch->targetCursor &&
-            state.matchedEventCount == bestCurrentMatch->matchedEventCount;
+            state.matchedEventCount == bestCurrentMatch->matchedEventCount &&
+            state.targetGroupStart == bestCurrentMatch->targetGroupStart &&
+            state.targetGroupEnd == bestCurrentMatch->targetGroupEnd &&
+            state.matchedTargetMask == bestCurrentMatch->matchedTargetMask &&
+            state.lastTargetIndex == bestCurrentMatch->lastTargetIndex;
         }) == pruned.end())
   {
     if (pruned.size() == kMatcherBeamWidth)
@@ -450,11 +559,13 @@ bool NeuralSequenceMatcher::Match(
   mAlignmentStates = std::move(pruned);
 
   const AlignmentState* bestMatched = nullptr;
+  const double bestOverallCost = mAlignmentStates.empty()
+    ? std::numeric_limits<double>::max() : mAlignmentStates.front().cost;
   for (const AlignmentState& state : mAlignmentStates)
   {
     if (state.matchedEventCount != mLiveEventCount)
       continue;
-    if (!bestMatched)
+    if (!bestMatched || state.cost < bestMatched->cost)
       bestMatched = &state;
   }
 
@@ -478,9 +589,14 @@ bool NeuralSequenceMatcher::Match(
       {
         mTargetCursor = globalTargetIndex + 1;
         mCandidateCursor = mTargetCursor;
-        mAlignmentStates = {
-          AlignmentState{
-            mTargetCursor, globalCost, mLiveEventCount, windowSize}};
+        AlignmentState globalMatch;
+        globalMatch.targetCursor = mTargetCursor;
+        globalMatch.cost = globalCost;
+        globalMatch.matchedEventCount = mLiveEventCount;
+        globalMatch.lastTargetIndex = globalTargetIndex;
+        globalMatch.lastLiveSampleTime = event.sampleTime;
+        globalMatch.hasLastMatch = true;
+        mAlignmentStates = {globalMatch};
         mUnreliableCount = 0;
         mHasTrackedTargetPosition = true;
         hand = mModel.targetNotes[globalTargetIndex].hand;
@@ -492,40 +608,31 @@ bool NeuralSequenceMatcher::Match(
     return false;
   }
 
-  const std::size_t bestTargetIndex = bestMatched->targetCursor - 1;
+  const std::size_t bestTargetIndex = bestMatched->lastTargetIndex;
   mCandidateCursor = bestMatched->targetCursor;
   const TrainingHand bestHand = mModel.targetNotes[bestTargetIndex].hand;
   hasTrajectory = EstimateTrajectorySplitPoint(bestTargetIndex, trajectorySplitPoint);
   mHasTrackedTargetPosition = true;
-  bool reliable = bestMatched->targetCursor > mTargetCursor;
-  if (reliable)
+  bool alignmentReliable = bestMatched->cost <= bestOverallCost + kReliabilityMargin;
+  bool handReliable = true;
+  for (const AlignmentState& state : mAlignmentStates)
   {
-    const double bestAverage = bestMatched->cost /
-      static_cast<double>(bestMatched->matchedWindowSize);
-    for (const AlignmentState& state : mAlignmentStates)
+    if (&state == bestMatched ||
+        state.matchedEventCount != mLiveEventCount ||
+        state.lastTargetIndex >= mModel.targetNotes.size() ||
+        mModel.targetNotes[state.lastTargetIndex].hand == bestHand)
+      continue;
+    if (state.cost - bestMatched->cost < kReliabilityMargin)
     {
-      if (&state == bestMatched ||
-          state.matchedEventCount != mLiveEventCount ||
-          state.targetCursor == 0)
-        continue;
-      const TrainingHand candidateHand =
-        mModel.targetNotes[state.targetCursor - 1].hand;
-      if (candidateHand == bestHand)
-        continue;
-      const double candidateAverage = state.cost /
-        static_cast<double>(state.matchedWindowSize);
-      if (candidateAverage - bestAverage < kReliabilityMargin)
-      {
-        reliable = false;
-        break;
-      }
+      handReliable = false;
+      break;
     }
   }
 
-  if (reliable)
+  if (alignmentReliable)
   {
     mUnreliableCount = 0;
-    mTargetCursor = bestMatched->targetCursor;
+    mTargetCursor = std::max(mTargetCursor, bestMatched->targetCursor);
   }
   else
   {
@@ -545,9 +652,14 @@ bool NeuralSequenceMatcher::Match(
     {
       mTargetCursor = globalTargetIndex + 1;
       mCandidateCursor = mTargetCursor;
-      mAlignmentStates = {
-        AlignmentState{
-          mTargetCursor, globalCost, mLiveEventCount, windowSize}};
+      AlignmentState globalMatch;
+      globalMatch.targetCursor = mTargetCursor;
+      globalMatch.cost = globalCost;
+      globalMatch.matchedEventCount = mLiveEventCount;
+      globalMatch.lastTargetIndex = globalTargetIndex;
+      globalMatch.lastLiveSampleTime = event.sampleTime;
+      globalMatch.hasLastMatch = true;
+      mAlignmentStates = {globalMatch};
       mUnreliableCount = 0;
       mHasTrackedTargetPosition = true;
       hand = mModel.targetNotes[globalTargetIndex].hand;
@@ -557,6 +669,9 @@ bool NeuralSequenceMatcher::Match(
     }
     return false;
   }
+
+  if (!alignmentReliable || !handReliable)
+    return false;
 
   hand = bestHand;
   return true;

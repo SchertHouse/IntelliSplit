@@ -45,9 +45,11 @@ L'output PDB VST3 x64 Debug è `build-win\pdbs\IntelliSplit-vst3_x64.pdb`, confi
 
 ### Profilo VS Code
 
-Aprire `IntelliSplit.code-workspace` e avviare il profilo **Cantabile 4 - IntelliSplit Debug x64** con F5. Il task pre-lancio compila il target VST3 in Debug|x64; il debugger avvia Cantabile con la sessione `..\..\debug.cantabileSong` e carica i simboli da `build-win\pdbs`.
+Aprire `IntelliSplit.code-workspace` e avviare il profilo **Cantabile 4 - IntelliSplit Debug x64** con F5. Il task pre-lancio compila il target VST3 in Debug|x64 e lo installa nel percorso `VST3_64_PATH` configurato in `.vscode/tasks.json`. Il debugger avvia Cantabile con la copia di test `%LOCALAPPDATA%\Temp\IntelliSplit-Cantabile\debug.cantabileSong` e carica i simboli da `build-win\pdbs`; la song originale resta invariata.
 
-Il task usa MSBuild in `C:\Program Files (x86)\Microsoft Visual Studio\2022\BuildTools`. Se MSBuild è installato altrove, aggiornare `IntelliSplit\.vscode\tasks.json`. Chiudere Cantabile prima di premere F5, così il debugger avvia il processo che carica il plug-in appena compilato.
+Il task esegue MSBuild Windows da WSL tramite `/mnt/c/Program Files (x86)/Microsoft Visual Studio/2022/BuildTools` e converte il percorso della solution con `wslpath`; aperto in VS Code Windows, usa invece il percorso MSBuild nativo. **`cppvsdbg` può avviare Cantabile solo da VS Code eseguito localmente in Windows, non da una finestra Remote-WSL.** Aprire una nuova finestra VS Code Windows e il workspace tramite `\\wsl.localhost\Ubuntu-24.04\home\schert\Progetti\IntelliSplit`; installare/abilitare l'estensione C/C++ nel contesto locale Windows (non solo in WSL) e verificare che la finestra non indichi `WSL: Ubuntu-24.04`. Non sostituire `cppvsdbg` con `cppdbg`: quest'ultimo usa GDB e non può fare il debug del processo Windows Cantabile. Se MSBuild è installato altrove, aggiornare `IntelliSplit\.vscode\tasks.json`. Chiudere Cantabile prima di premere F5, così il debugger avvia il processo che carica il plug-in appena compilato.
+
+Per compilare la versione **Release** da WSL senza avviare Cantabile o il debugger, usare **Terminale > Esegui attività di compilazione** oppure `Ctrl+Shift+B` e selezionare **Compile IntelliSplit VST3 Release x64 (no debugger)**. Il profilo F5 continua invece a compilare **Debug**.
 
 Per conservare la sessione insieme ai test del repository, si può salvarne una copia in `tests\host\Cantabile\`. La sessione corrente contiene percorsi assoluti ai plug-in e va aggiornata dall'host se cambia la posizione del repository.
 
@@ -139,7 +141,7 @@ link /nologo "%TEMP%\MidiTrainingDatasetWorkerTests.obj" "%TEMP%\MidiTrainingCap
 
 Il worker conserva i template RIGHT/LEFT e la sequenza FULL. Il test copre l'acquisizione FULL, il modello sequenziale, il round-trip binario e il round-trip CSV. Per addestrare dalla UI, registra RIGHT, LEFT e FULL, quindi premi TRAIN; in alternativa usa EXPORT per salvare il CSV, LOAD CSV per ricaricarlo e TRAIN per costruire il modello. Il modello allinea il FULL alle due mani usando pitch, timing relativo, durata e velocità, preservando l'ordine acquisito quando più note condividono lo stesso timestamp. I modelli creati in precedenza non recuperano l'ordine perso: per applicare la correzione a un brano già addestrato, acquisisci di nuovo RIGHT, LEFT e FULL e premi TRAIN.
 
-Il worker Neural verifica il comportamento senza modello, il caricamento del modello sequenziale nativo e il matching asincrono. Ogni evento locale può avanzare solo alla prossima nota attesa del FULL; un mismatch mantiene il cursore. Il test di sequenza lunga con variazioni di tempo verifica anche che la potatura del beam non elimini il match locale corrente. Solo GLOBAL può riallineare la sequenza dopo tre eventi non allineati.
+Il worker Neural verifica il comportamento senza modello, il caricamento del modello sequenziale nativo e il matching asincrono. L'allineamento locale ammette note mancanti/aggiunte, piccole differenze di pitch e riordini nelle note simultanee; il test di sequenza lunga con variazioni di tempo controlla che non si perda il match locale. GLOBAL mantiene una ricerca di recupero aggiuntiva dopo tre eventi non allineati.
 
 ```bat
 cl /nologo /EHsc /std:c++17 /I . /c tests\NeuralInferenceWorkerTests.cpp /Fo"%TEMP%\NeuralInferenceWorkerTests.obj"
@@ -161,11 +163,27 @@ cl /nologo /EHsc /std:c++17 /I . tests\NeuralSplitCursorTests.cpp /Fe:"%TEMP%\Ne
 
 Il test copre il confine ricavato dai riferimenti LEFT/RIGHT aggiornato subito anche con `RESIST.` attiva, la scelta della mano ai due lati del cursore, il limite di spostamento imposto da `RESIST.` durante l'interpolazione incerta, il seguito di target di traiettoria successivi e i limiti Min/Max. `NeuralInferenceWorkerTests.cpp` copre anche allineamenti ripetuti che concordano sulla mano e le stime del confine derivate dalle note successive nel FULL.
 
-I fixture di regressione in `tests\fixtures\midi` sono raggruppati dal prefisso del brano e dal suffisso `_LEFT`, `_RIGHT` o `_FULL`. La verifica automatica individua tutti i gruppi e controlla che ciascuno abbia i tre template e file MIDI validi:
+I fixture di regressione in `tests\fixtures\midi` supportano sia i nomi `<brano>_<LEFT|RIGHT|FULL>.mid` sia le varianti `<brano>_<LEFT|RIGHT|FULL>_<numero>.mid`. La verifica automatica controlla che ciascun gruppo/variante abbia i tre template e file MIDI validi:
 
 ```bat
 python -m unittest discover -s tests -p test_midi_regression_fixtures.py
 ```
+
+La regressione C++ `MidiRegressionFixtureTests.cpp` mantiene anche il caso `LEFT_1` + `RIGHT_2` + `FULL_3` riprodotto come `FULL_4`. In più prova tutte le 16 coppie `LEFT_1..4` × `RIGHT_1..4`: ogni modello include `FULL_2` nel training e viene valutato sulla riproduzione tenuta fuori `FULL_3`. Le mani attese per il confronto sono derivate da `LEFT_3`/`RIGHT_3` e `FULL_3` solo come oracolo, senza inserirle nel modello testato. Tutti i casi vengono eseguiti con GLOBAL acceso e spento; le soglie proteggono classificazione, accordo e avanzamento del cursore:
+
+```bat
+cl /nologo /EHsc /std:c++17 /I . tests\MidiRegressionFixtureTests.cpp MidiTrainingCapture.cpp MidiFeatureExtractor.cpp MidiTrainingDatasetWorker.cpp NeuralInferenceWorker.cpp /Fe:"%TEMP%\MidiRegressionFixtureTests.exe"
+"%TEMP%\MidiRegressionFixtureTests.exe"
+```
+
+In WSL/Linux, the same test can be built with:
+
+```bash
+g++ -std=c++17 -O2 -I . tests/MidiRegressionFixtureTests.cpp MidiTrainingCapture.cpp MidiFeatureExtractor.cpp MidiTrainingDatasetWorker.cpp NeuralInferenceWorker.cpp -pthread -o /tmp/MidiRegressionFixtureTests
+/tmp/MidiRegressionFixtureTests
+```
+
+Con i fixture correnti, in ciascuna delle 16 coppie GLOBAL acceso classifica almeno il 60% delle note FULL_3, concorda con l'oracolo in almeno il 90% delle classificazioni e completa almeno il 95% del cursore di training; i minimi osservati per coppia sono 428/706 classificazioni e 390/429 concordi, mentre il cursore raggiunge sempre 696/696. Sull'intera matrice totalizza 6862/11296 classificazioni (60,8%), con 6474/6862 (94,3%) concordi e cursore 11136/11136. A GLOBAL spento, le soglie sono 45% di classificazioni, 85% di accordo e 35% di avanzamento; i risultati aggregati attuali sono 5376/11296 classificazioni (47,6%), 4766/5376 (88,7%) concordi e cursore 4320/11136. Questo evidenzia il margine di miglioramento del matcher locale. Il test non sostituisce la verifica di routing MIDI in DAW.
 
 Il routing Neural ritarda Note On/Off in base al controllo 0-100 ms. Se il matcher perde un allineamento mantiene la traiettoria dell'ultima posizione tracciata; se il worker non risponde entro la scadenza, l'evento ritardato riusa la traiettoria disponibile con la resistenza attiva anche sul routing. Senza una traiettoria, l'assegnazione usa gli ultimi riferimenti classificati. Il cursore diventa rosso durante l'interpolazione. La verifica end-to-end di output MIDI con questi fixture richiede ancora una DAW; i preset includono i parametri e i byte del modello sequenziale.
 

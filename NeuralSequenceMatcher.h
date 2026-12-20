@@ -41,7 +41,15 @@ private:
     std::size_t targetCursor = 0;
     double cost = 0.0;
     std::size_t matchedEventCount = 0;
-    std::size_t matchedWindowSize = 0;
+    std::size_t lastTargetIndex = 0;
+    std::size_t targetGroupStart = 0;
+    std::size_t targetGroupEnd = 0;
+    std::uint64_t lastLiveSampleTime = 0;
+    std::uint64_t matchedTargetMask = 0;
+    double logTempoRatio = 0.0;
+    bool hasLastMatch = false;
+    bool hasTempoRatio = false;
+    bool hasOpenTargetGroup = false;
   };
 
   bool FindGlobalMatch(
@@ -53,7 +61,6 @@ private:
     float& splitPoint) const noexcept;
 
   NeuralSequenceModel mModel;
-  std::vector<LiveNote> mLiveNotes;
   std::vector<LiveNote> mGlobalSearchNotes;
   std::vector<AlignmentState> mAlignmentStates;
   std::size_t mLiveEventCount = 0;
