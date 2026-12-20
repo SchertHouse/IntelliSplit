@@ -30,6 +30,13 @@ class FakeOption {
 async function main() {
   const inputSelect = new FakeSelect();
   const outputSelect = new FakeSelect();
+  const startButton = {textContent: "Start web audio!", disabled: false};
+  const progress = {};
+  const buttons = {
+    insertBefore(element) {
+      this.mainPageLink = element;
+    }
+  };
   const input = {
     id: "input-1",
     name: "Fake MIDI input",
@@ -63,6 +70,9 @@ async function main() {
   };
   const window = {
     startWebAudio() {},
+    connectionsDone() {
+      this.initMidiComboBox();
+    },
     IntelliSplit_WAM: null
   };
   const navigator = {
@@ -70,8 +80,14 @@ async function main() {
   };
   const context = vm.createContext({
     document: {
-      getElementById: (id) =>
-        id === "midiInSelect" ? inputSelect : outputSelect
+      getElementById: (id) => ({
+        midiInSelect: inputSelect,
+        midiOutSelect: outputSelect,
+        startWebAudioButton: startButton,
+        buttons,
+        progress
+      })[id],
+      createElement: () => ({setAttribute() {}})
     },
     navigator,
     window,
@@ -90,7 +106,7 @@ async function main() {
   await new Promise((resolve) => setImmediate(resolve));
 
   window.IntelliSplit_WAM = wam;
-  window.initMidiComboBox();
+  window.connectionsDone();
   assert.equal(inputSelect.value, input.id);
   assert.equal(outputSelect.value, output.id);
   assert.equal(wam.inputAssignments, 1);
