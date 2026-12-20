@@ -1,0 +1,167 @@
+:root {
+  color-scheme: dark;
+  --page: #181d22;
+  --panel: #272e34;
+  --panel-raised: #30383f;
+  --panel-deep: #1d2328;
+  --line: #465159;
+  --text: #e8ecee;
+  --muted: #a0abb1;
+  --amber: #e68f37;
+  --amber-bright: #ffbc5e;
+  --teal: #36e2da;
+}
+
+html {
+  min-height: 100%;
+}
+
+body {
+  display: flex;
+  min-width: 320px;
+  min-height: 100vh;
+  flex-direction: column;
+  align-items: center;
+  margin: 0;
+  padding: clamp(16px, 3vw, 30px);
+  overflow-x: auto;
+  overflow-y: auto;
+  background:
+    radial-gradient(ellipse at 82% 4%, rgba(54, 226, 218, 0.08), transparent 34rem),
+    radial-gradient(ellipse at 8% 30%, rgba(230, 143, 55, 0.08), transparent 32rem),
+    var(--page);
+  color: var(--text);
+  font-family: "Segoe UI", Arial, sans-serif;
+  line-height: 1.6;
+  text-align: center;
+  -webkit-font-smoothing: antialiased;
+}
+
+#buttons {
+  box-sizing: border-box;
+  display: grid;
+  width: min(940px, 100%);
+  grid-template-columns: minmax(0, 1.15fr) minmax(0, 0.9fr) repeat(2, minmax(0, 1fr));
+  gap: 10px;
+  margin: 0 auto 24px;
+  padding: 14px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: rgba(39, 46, 52, 0.9);
+  box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
+  color: var(--muted);
+  font-weight: 400;
+}
+
+#buttons button,
+#buttons select {
+  box-sizing: border-box;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 0 16px;
+  border: 1px solid var(--line);
+  border-radius: 9px;
+  background: var(--panel-deep);
+  color: var(--text);
+  font: inherit;
+  font-size: 0.88rem;
+  font-weight: 700;
+}
+
+#buttons button {
+  cursor: pointer;
+  transition: background 160ms ease, border-color 160ms ease, transform 160ms ease;
+}
+
+#buttons #startWebAudioButton {
+  border-color: transparent;
+  background: var(--amber);
+  color: #211a13;
+}
+
+#buttons #startWebAudioButton:hover:not(:disabled) {
+  transform: translateY(-2px);
+  background: var(--amber-bright);
+  box-shadow: 0 8px 26px rgba(230, 143, 55, 0.2);
+}
+
+#buttons button:hover:not(:disabled),
+#buttons select:hover {
+  border-color: var(--amber);
+  background: var(--panel-raised);
+}
+
+#buttons button:disabled {
+  cursor: not-allowed;
+  opacity: 0.55;
+}
+
+#buttons button:focus-visible,
+#buttons select:focus-visible {
+  outline: 3px solid var(--teal);
+  outline-offset: 3px;
+}
+
+#buttons select {
+  min-width: 150px;
+  max-width: 100%;
+  cursor: pointer;
+}
+
+#buttons progress {
+  grid-column: 1 / -1;
+  justify-self: center;
+  width: min(200px, 100%);
+  height: 6px;
+  accent-color: var(--teal);
+}
+
+#greyout {
+  color: var(--muted);
+}
+
+#status {
+  display: block;
+  margin: 0 auto;
+  color: inherit;
+  font-size: 0.88rem;
+}
+
+#wam {
+  display: flex;
+  width: 100%;
+  flex: 1 0 auto;
+  align-items: flex-start;
+  justify-content: center;
+}
+
+#wam[hidden] {
+  display: none;
+}
+
+canvas.pluginArea {
+  flex: 0 0 auto;
+  box-shadow: 0 18px 48px rgba(0, 0, 0, 0.42);
+}
+
+@media (max-width: 484px) {
+  #wam {
+    justify-content: flex-start;
+  }
+}
+
+@media (max-width: 600px) {
+  #buttons {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 8px;
+    padding: 12px;
+  }
+
+  #buttons button,
+  #buttons select {
+    flex: 1 1 140px;
+    padding-right: 10px;
+    padding-left: 10px;
+  }
+}

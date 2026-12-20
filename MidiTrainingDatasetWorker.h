@@ -36,7 +36,7 @@ struct DatasetTrainingMetrics
 class MidiTrainingDatasetWorker
 {
 public:
-  explicit MidiTrainingDatasetWorker(MidiTrainingCapture& capture);
+  explicit MidiTrainingDatasetWorker(MidiTrainingCapture& capture, bool startWorker = true);
   ~MidiTrainingDatasetWorker();
 
   MidiTrainingDatasetWorker(const MidiTrainingDatasetWorker&) = delete;

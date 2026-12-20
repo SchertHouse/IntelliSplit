@@ -35,7 +35,7 @@ enum class NeuralModelStatus : std::uint8_t
 class NeuralInferenceWorker
 {
 public:
-  NeuralInferenceWorker();
+  explicit NeuralInferenceWorker(bool startWorker = true);
   ~NeuralInferenceWorker();
 
   NeuralInferenceWorker(const NeuralInferenceWorker&) = delete;

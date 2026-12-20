@@ -72,6 +72,23 @@ enum EControlTags
 	kNumCtrlTags
 };
 
+enum EWebMessageTags
+{
+	kWebStartTrainingCapture = 100,
+	kWebToggleTrainingCapturePause,
+	kWebStopTrainingCapture,
+	kWebStartTraining,
+	kWebClearTrainingData,
+	kWebExportTrainingCsv,
+	kWebImportTrainingCsv,
+	kWebExportTrainingCsvResult,
+	kWebSavePresetRequest,
+	kWebSavePresetResult,
+	kWebLoadPresetRequest,
+	kWebMidiOutputMessage,
+	kWebStatusMessage
+};
+
 class IntelliSplit final : public iplug::Plugin
 {
 public:
@@ -83,8 +100,20 @@ public:
 	void ProcessBlock(iplug::sample** inputs, iplug::sample** outputs, int nFrames) override;
 	void ProcessMidiMsg(const iplug::IMidiMsg& msg) override;
 	void OnParamChange(int paramIdx, iplug::EParamSource source, int sampleOffset = -1) override;
+#if defined(WAM_API)
+	bool SendMidiMsg(const iplug::IMidiMsg& msg) override;
+#endif
+#endif
+#if defined(IPLUG_EDITOR) && IPLUG_EDITOR
+	void OnParamChangeUI(int paramIdx, iplug::EParamSource source) override;
+#endif
+#if defined(WEB_API)
+	void OnParentWindowResize(int width, int height) override;
+#endif
 
+#if IPLUG_DSP || (defined(IPLUG_EDITOR) && IPLUG_EDITOR)
 private:
+	bool OnMessage(int msgTag, int ctrlTag, int dataSize, const void* pData) override;
 	using UISnapshot = IBarGraphSnapshot<intellisplit::kNumKeys>;
 
 	struct ScheduledNeuralEvent
@@ -189,11 +218,23 @@ private:
 	intellisplit::NeuralModelStatus mLastNeuralModelStatus = intellisplit::NeuralModelStatus::Empty;
 	bool mNeuralMode = false;
 	bool mNeedsUISnapshot = false;
+	std::string mLastWebTrainingStatus;
+	std::string mPendingCsvExportPath;
+	std::string mPendingPresetSavePath;
+#if defined(WAM_API)
+	static constexpr std::uint32_t kWebMidiQueueCapacity = 1024;
+	std::array<iplug::IMidiMsg, kWebMidiQueueCapacity> mWebMidiOutputQueue{};
+	std::atomic<std::uint32_t> mWebMidiOutputWrite{0};
+	std::atomic<std::uint32_t> mWebMidiOutputRead{0};
+	void FlushWebMidiOutput() noexcept;
+#endif
 
+#if IPLUG_DSP
 	void OnUIOpen() override;
 	void OnUIClose() override;
 	void OnIdle() override;
 	void OnRestoreState() override;
+#endif
 	void PublishUISnapshot();
 	bool ReadUISnapshot(UISnapshot& snapshot, std::uint32_t& sequence) const;
 	void DecayNeuralVisualization(float p) noexcept;
@@ -227,7 +268,8 @@ private:
 	void ImportTrainingDataset(const char* path);
 	void RefreshTrainingStatus();
 	void UpdateChannelModeButtons();
-	bool SavePresetFile(const char* path) const;
+	void ShowUIMessage(const char* message, const char* title);
+	bool SavePresetFile(const char* path);
 	bool LoadPresetFile(const char* path);
 
 	iplug::igraphics::IVButtonControl* mLeftModeButton = nullptr;

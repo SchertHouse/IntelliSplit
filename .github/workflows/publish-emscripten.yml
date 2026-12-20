@@ -1,0 +1,78 @@
+name: Publish Emscripten app
+
+on:
+  push:
+    branches:
+      - main
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: ${{ github.workflow }}-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  build:
+    name: Build web app
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: read
+      pages: read
+
+    steps:
+      - name: Checkout IntelliSplit
+        uses: actions/checkout@v5
+
+      - name: Checkout iPlug2
+        uses: actions/checkout@v5
+        with:
+          repository: iPlug2/iPlug2
+          ref: bae0ef8dae862d181e19abfbe38fcab24e36db8e
+          path: iPlug2
+          submodules: recursive
+
+      - name: Configure GitHub Pages
+        id: pages
+        uses: actions/configure-pages@v5
+
+      - name: Build Emscripten app
+        shell: bash
+        env:
+          IPLUG2_ROOT: ${{ github.workspace }}/iPlug2
+          SITE_ORIGIN: ${{ steps.pages.outputs.base_path }}/enscripten/
+        run: |
+          set -euo pipefail
+          git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
+          "$RUNNER_TEMP/emsdk/emsdk" install 7.0.5
+          "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.5
+          source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+          bash ./scripts/makedist-web.sh off "$SITE_ORIGIN"
+
+          rm -rf docs/enscripten
+          mkdir -p docs/enscripten
+          cp -a build-web/. docs/enscripten/
+
+      - name: Upload GitHub Pages artifact
+        uses: actions/upload-pages-artifact@v3
+        with:
+          path: docs
+
+  deploy:
+    name: Deploy GitHub Pages
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/main'
+    needs: build
+    runs-on: ubuntu-24.04
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.deployment.outputs.page_url }}
+
+    steps:
+      - name: Deploy
+        id: deployment
+        uses: actions/deploy-pages@v4

@@ -234,4 +234,5 @@ xcodebuild -project projects/IntelliSplit-macOS.xcodeproj \
 - [Routing MIDI](docs/MIDI_ROUTING.md)
 - [Parametri UI](docs/UI_PARAMETERS.md)
 - [Compilazione e test](docs/BUILD_AND_TEST.md)
+- [Build WebAssembly con Emscripten](docs/BUILD_AND_TEST.md#web-emscripten)
 - [Review e problemi noti](docs/CODE_REVIEW.md)

@@ -96,6 +96,33 @@ AU:
 xcodebuild -project projects/IntelliSplit-macOS.xcodeproj -target AU -configuration Release -sdk macosx ARCHS="arm64 x86_64" ONLY_ACTIVE_ARCH=NO build
 ```
 
+## Web (Emscripten)
+La versione web è un'app WAM basata su WebAssembly/iPlug2. In WSL/Linux servono iPlug2 con WAM SDK e AudioWorklet Polyfill (in `../../iPlug2`), Python 3, Node.js e Emscripten SDK. Installare e attivare l'SDK seguendo la [guida ufficiale iPlug2](https://github.com/iPlug2/iPlug2/wiki/How-to-setup-iPlug2-with-emscripten); per esempio:
+
+```bash
+git clone https://github.com/emscripten-core/emsdk.git ~/emsdk
+~/emsdk/emsdk install latest
+~/emsdk/emsdk activate latest
+source ~/emsdk/emsdk_env.sh
+```
+
+Dalla radice del repository, compilare la versione Release senza avviare automaticamente il browser:
+
+```bash
+bash ./scripts/makedist-web.sh off
+```
+
+I file generati sono in `build-web/`. Per provarli, servirli via HTTP locale (non aprire `index.html` con `file://`):
+
+```bash
+python3 -m http.server 8000 --directory build-web
+```
+
+Aprire `http://localhost:8000` in un browser con supporto Web MIDI, premere **Start web audio!** e concedere l'accesso MIDI. Selezionare anche una porta MIDI di uscita per ricevere le note instradate. I file CSV e i preset si importano tramite il selettore del browser e si esportano come download. L'accesso Web MIDI richiede un contesto sicuro: `localhost` va bene per prove locali; per pubblicare il sito usare HTTPS. Lo script verifica prima che Emscripten e le dipendenze WAM di iPlug2 siano disponibili.
+L'editor mantiene le dimensioni logiche 452×480 anche quando cambia la finestra del browser; su viewport più stretti la pagina scorre orizzontalmente invece di deformare i controlli.
+
+Il workflow [Publish Emscripten app](https://github.com/SchertHouse/IntelliSplit/blob/main/.github/workflows/publish-emscripten.yml) compila e pubblica il sito documentazione con l'app WebAssembly sotto `docs/enscripten/` a ogni push su `main`. Dopo aver impostato GitHub Pages per usare **GitHub Actions** come sorgente, l'app sarà disponibile nella sottocartella `enscripten/` del sito; le pull request eseguono la build senza pubblicare.
+
 ## Test algoritmo
 I test indipendenti da iPlug2 sono in `tests\SplitAlgorithmTests.cpp`. Da **Developer Command Prompt for VS 2022**, nella radice del repository:
 

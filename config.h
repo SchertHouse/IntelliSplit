@@ -14,7 +14,11 @@
 #define BUNDLE_MFR "SchertHouse"
 #define BUNDLE_DOMAIN "com"
 
+#if !defined(WAM_API) && !defined(WEB_API)
 #define PLUG_CHANNEL_IO "0-0"
+#else
+#define PLUG_CHANNEL_IO "0-1"
+#endif
 #define SHARED_RESOURCES_SUBPATH "IntelliSplit"
 
 #define PLUG_LATENCY 0

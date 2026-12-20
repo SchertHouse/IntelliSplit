@@ -8,9 +8,9 @@
 # 3rd argument : browser - either "chrome", "safari", "firefox" - if you want to launch a browser other than chrome, you must specify the correct origin for argument #2
 
 SCRIPT_DIR="$( cd "$( dirname "${BASH_SOURCE[0]}" )" >/dev/null 2>&1 && pwd )"
-IPLUG2_ROOT=../../iPlug2
 PROJECT_ROOT=$SCRIPT_DIR/..
-IPLUG2_ROOT=$SCRIPT_DIR/$IPLUG2_ROOT
+IPLUG2_ROOT="${IPLUG2_ROOT:-$SCRIPT_DIR/../../iPlug2}"
+export IPLUG2_ROOT
 
 PROJECT_NAME=IntelliSplit
 WEBSOCKET_MODE=0
@@ -19,6 +19,18 @@ LAUNCH_EMRUN=1
 EMRUN_SERVER=1
 EMRUN_SERVER_PORT=8001
 SITE_ORIGIN="/"
+
+if [ -z "$EMSDK" ] || [ ! -d "$EMSDK" ] || ! command -v emmake >/dev/null 2>&1; then
+  echo "Emscripten is not active. Install/activate emsdk and source emsdk_env.sh first." >&2
+  exit 1
+fi
+
+if [ ! -f "$IPLUG2_ROOT/common-web.mk" ] ||
+  [ ! -d "$IPLUG2_ROOT/Dependencies/IPlug/WAM_SDK/wamsdk" ] ||
+  [ ! -d "$IPLUG2_ROOT/Dependencies/IPlug/WAM_AWP" ]; then
+  echo "iPlug2 web dependencies are missing at $IPLUG2_ROOT." >&2
+  exit 1
+fi
 
 cd $PROJECT_ROOT
 
@@ -174,6 +186,7 @@ rm *.bak
 # copy the style & WAM favicon
 mkdir styles
 cp $IPLUG2_ROOT/IPlug/WEB/Template/styles/style.css styles/style.css
+cat "$PROJECT_ROOT/web/intellisplit-theme.css" >> styles/style.css
 cp $IPLUG2_ROOT/IPlug/WEB/Template/favicon.ico favicon.ico
 
 echo MAKING  - WEB WASM MODULE -----------------------------

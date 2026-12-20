@@ -1046,9 +1046,10 @@ bool NeuralSequenceMatcher::MatchPrimary(
   return true;
 }
 
-NeuralInferenceWorker::NeuralInferenceWorker()
+NeuralInferenceWorker::NeuralInferenceWorker(bool startWorker)
 {
-  mThread = std::thread(&NeuralInferenceWorker::Run, this);
+  if (startWorker)
+    mThread = std::thread(&NeuralInferenceWorker::Run, this);
 }
 
 NeuralInferenceWorker::~NeuralInferenceWorker()

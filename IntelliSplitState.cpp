@@ -21,6 +21,7 @@ constexpr std::uint32_t kMaxPluginStateModelBytes = 64u * 1024u * 1024u;
 constexpr char kPluginStateMagic[] = {'I', 'S', 'P', 'S'};
 }
 
+#if IPLUG_DSP
 bool IntelliSplit::SerializeState(IByteChunk& chunk) const
 {
 	if (mNeuralModelBytes.size() > kMaxPluginStateModelBytes)
@@ -89,12 +90,18 @@ int IntelliSplit::UnserializeState(const IByteChunk& chunk, int startPos)
 		mNeuralInferenceWorker.RequestModelLoad(std::move(workerModelBytes));
 	return paramsEnd;
 }
+#endif
 
-bool IntelliSplit::SavePresetFile(const char* path) const
+bool IntelliSplit::SavePresetFile(const char* path)
 {
 	if (!path || !path[0])
 		return false;
 
+#if defined(WEB_API)
+	mPendingPresetSavePath = path;
+	SendArbitraryMsgFromUI(kWebSavePresetRequest);
+	return true;
+#else
 	std::ofstream preset(std::filesystem::u8path(path), std::ios::out | std::ios::binary | std::ios::trunc);
 	if (!preset)
 		return false;
@@ -113,6 +120,7 @@ bool IntelliSplit::SavePresetFile(const char* path) const
 			static_cast<std::streamsize>(mNeuralModelBytes.size()));
 	preset.flush();
 	return preset.good();
+#endif
 }
 
 bool IntelliSplit::LoadPresetFile(const char* path)
@@ -120,6 +128,25 @@ bool IntelliSplit::LoadPresetFile(const char* path)
 	if (!path || !path[0])
 		return false;
 
+#if defined(WEB_API)
+	std::ifstream preset(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
+	if (!preset)
+		return false;
+	const std::streamoff size = preset.tellg();
+	if (size <= 0 ||
+		static_cast<std::uint64_t>(size) > kMaxPluginStateModelBytes + 1024u)
+		return false;
+
+	std::vector<std::uint8_t> bytes(static_cast<std::size_t>(size));
+	preset.seekg(0, std::ios::beg);
+	preset.read(reinterpret_cast<char*>(bytes.data()), size);
+	if (!preset || preset.gcount() != size)
+		return false;
+
+	SendArbitraryMsgFromUI(
+		kWebLoadPresetRequest, kNoTag, static_cast<int>(bytes.size()), bytes.data());
+	return true;
+#else
 	std::ifstream preset(std::filesystem::u8path(path), std::ios::binary);
 	if (!preset)
 		return false;
@@ -214,4 +241,5 @@ bool IntelliSplit::LoadPresetFile(const char* path)
 
 	OnRestoreState();
 	return true;
+#endif
 }

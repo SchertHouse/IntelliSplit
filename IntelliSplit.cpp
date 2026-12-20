@@ -8,15 +8,57 @@
 #include <array>
 #include <atomic>
 #include <cstdio>
+#include <cstring>
+#include <filesystem>
+#include <fstream>
 #include <new>
 #include <string>
+
+#if defined(WEB_API)
+#include <emscripten.h>
+#endif
 
 using namespace iplug;
 using namespace iplug::igraphics;
 
+#if defined(WEB_API)
+extern "C" EMSCRIPTEN_KEEPALIVE void IntelliSplitWebFileLoaded(
+	int messageTag, int dataSize, std::uintptr_t data);
+#endif
+
 namespace
 {
 constexpr int kMaxOctaveShift = intellisplit::kNumKeys / 12;
+
+#if defined(WEB_API)
+void PromptForWebFile(int messageTag, const char* accept, int maxSize)
+{
+	EM_ASM({
+		const input = document.createElement('input');
+		input.type = 'file';
+		input.accept = Module.UTF8ToString($1);
+		input.onchange = () => {
+			const file = input.files && input.files[0];
+			if (!file) return;
+			if (file.size <= 0 || file.size > $2) {
+				alert("The selected file is empty or exceeds the size limit.");
+				return;
+			}
+			const reader = new FileReader();
+			reader.onerror = () => alert("Could not read the selected file.");
+			reader.onload = () => {
+				const bytes = new Uint8Array(reader.result);
+				const ptr = Module._malloc(bytes.length);
+				Module.HEAPU8.set(bytes, ptr);
+				Module._IntelliSplitWebFileLoaded($0, bytes.length, ptr);
+				Module._free(ptr);
+			};
+			reader.readAsArrayBuffer(file);
+		};
+		input.click();
+	}, messageTag, accept, maxSize);
+}
+#endif
 
 int NormalizedMidiStatus(const IMidiMsg& msg)
 {
@@ -166,6 +208,14 @@ public:
 	void Draw(IGraphics& g) override
 	{
 		const IColor color(255, 163, 173, 179);
+		if (!mRemoteStatus.empty())
+		{
+			g.DrawText(IText(10.f, color, nullptr, EAlign::Near, EVAlign::Middle),
+				mRemoteStatus.c_str(), IRECT(
+					mRECT.L + 2.f, mRECT.MH() - 6.f, mRECT.R, mRECT.MH() + 6.f));
+			return;
+		}
+
 		intellisplit::TrainingHand hand = intellisplit::TrainingHand::Right;
 		char status[40] = "IDLE";
 		if (mWorker.HasFailed())
@@ -221,14 +271,40 @@ public:
 
 	bool IsHit(float, float) const override { return false; }
 
+	void SetRemoteStatus(std::string status)
+	{
+		mRemoteStatus = std::move(status);
+		SetDirty(false);
+	}
+
 private:
 	const intellisplit::MidiTrainingCapture& mCapture;
 	const intellisplit::MidiTrainingDatasetWorker& mWorker;
 	const intellisplit::NeuralInferenceWorker& mNeuralWorker;
 	const std::atomic<std::uint32_t>& mScheduleOverflows;
 	const std::atomic<std::uint32_t>& mRoutingOverflows;
+	std::string mRemoteStatus;
 };
 }
+
+#if defined(WEB_API)
+extern "C" EMSCRIPTEN_KEEPALIVE void IntelliSplitWebFileLoaded(
+	int messageTag, int dataSize, std::uintptr_t data)
+{
+	const int maxSize = messageTag == kWebImportTrainingCsv
+		? 16 * 1024 * 1024
+		: 64 * 1024 * 1024 + 1024;
+	if (!gPlug || dataSize <= 0 || dataSize > maxSize ||
+		(messageTag != kWebImportTrainingCsv && messageTag != kWebLoadPresetRequest))
+	{
+		EM_ASM({ console.error("IntelliSplit received an invalid browser file transfer."); });
+		return;
+	}
+
+	gPlug->SendArbitraryMsgFromUI(
+		messageTag, kNoTag, dataSize, reinterpret_cast<const void*>(data));
+}
+#endif
 
 namespace intellisplit
 {
@@ -274,8 +350,13 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 	, mSplitAlgorithms{std::make_unique<intellisplit::DynamicSplitAlgorithm>(),
 		std::make_unique<intellisplit::SmoothedDynamicSplitAlgorithm>()}
 	, mSplitAlgorithm(mSplitAlgorithms[kDynamicAlgorithmIndex].get())
+#if defined(WEB_API)
+	, mTrainingDatasetWorker(mTrainingCapture, false)
+	, mNeuralInferenceWorker(false)
+#else
 	, mTrainingDatasetWorker(mTrainingCapture)
 	, mNeuralInferenceWorker()
+#endif
 {
 	for (std::size_t i = 0; i < intellisplit::kNumKeys; ++i)
 	{
@@ -380,19 +461,50 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		float controlX = bounds.L + margin;
 		const float topControlGap = 4.f;
 		const float minMaxWidth = 44.f;
-		const IRECT minRect = IRECT::MakeXYWH(controlX, topRowY + 6.f, minMaxWidth, numberHeight);
+		IRECT minRect = IRECT::MakeXYWH(controlX, topRowY + 6.f, minMaxWidth, numberHeight);
 		controlX = minRect.R + topControlGap;
-		const IRECT decayRect = IRECT::MakeXYWH(controlX, topRowY, 64.f, knobHeight);
+		IRECT decayRect = IRECT::MakeXYWH(controlX, topRowY, 64.f, knobHeight);
 		controlX = decayRect.R + topControlGap;
-		const IRECT cursorResistanceRect = IRECT::MakeXYWH(controlX, topRowY, 64.f, knobHeight);
+		IRECT cursorResistanceRect = IRECT::MakeXYWH(controlX, topRowY, 64.f, knobHeight);
 		controlX = cursorResistanceRect.R + topControlGap;
-		const IRECT neuralLatencyRect = IRECT::MakeXYWH(controlX, topRowY, 64.f, knobHeight);
+		IRECT neuralLatencyRect = IRECT::MakeXYWH(controlX, topRowY, 64.f, knobHeight);
 		controlX = neuralLatencyRect.R + topControlGap;
-		const IRECT rangeRect = IRECT::MakeXYWH(controlX, topRowY, 68.f, knobHeight);
+		IRECT rangeRect = IRECT::MakeXYWH(controlX, topRowY, 68.f, knobHeight);
 		controlX = rangeRect.R + topControlGap;
-		const IRECT resetRect = IRECT::MakeXYWH(controlX, topRowY, 50.f, knobHeight);
+		IRECT resetRect = IRECT::MakeXYWH(controlX, topRowY, 50.f, knobHeight);
 		controlX = resetRect.R + topControlGap;
-		const IRECT maxRect = IRECT::MakeXYWH(controlX, topRowY + 6.f, 50.f, numberHeight);
+		IRECT maxRect = IRECT::MakeXYWH(controlX, topRowY + 6.f, 50.f, numberHeight);
+
+		const int initialAlgorithm = GetParam(kAlgorithm)->Int();
+		const bool initialNeural = initialAlgorithm == kNeuralAlgorithmIndex;
+		const bool initialResistance =
+			initialAlgorithm == static_cast<int>(kSmoothDynamicAlgorithmIndex) || initialNeural;
+		std::array<IRECT*, 6> initialTopRowControls{};
+		std::size_t initialTopRowCount = 0;
+		initialTopRowControls[initialTopRowCount++] = &minRect;
+		initialTopRowControls[initialTopRowCount++] = &decayRect;
+		if (initialResistance)
+			initialTopRowControls[initialTopRowCount++] = &cursorResistanceRect;
+		initialTopRowControls[initialTopRowCount++] =
+			initialNeural ? &neuralLatencyRect : &rangeRect;
+		initialTopRowControls[initialTopRowCount++] = &resetRect;
+		initialTopRowControls[initialTopRowCount++] = &maxRect;
+
+		float initialTopRowWidth = 0.f;
+		for (std::size_t i = 0; i < initialTopRowCount; ++i)
+			initialTopRowWidth += initialTopRowControls[i]->W();
+		const float initialTopRowGap =
+			(innerWidth - initialTopRowWidth) / static_cast<float>(initialTopRowCount + 1);
+		controlX = bounds.L + margin + initialTopRowGap;
+		for (std::size_t i = 0; i < initialTopRowCount; ++i)
+		{
+			IRECT* controlRect = initialTopRowControls[i];
+			const IRECT oldRect = *controlRect;
+			*controlRect = IRECT::MakeXYWH(
+				controlX, oldRect.T, oldRect.W(), oldRect.H());
+			controlX = controlRect->R + initialTopRowGap;
+		}
+
 		const IRECT neuralStatusLedRect = IRECT::MakeXYWH(
 			neuralLatencyRect.R - 14.f, neuralLatencyRect.B - 14.f, 12.f, 12.f);
 
@@ -531,6 +643,10 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 
 		auto savePresetButton = new MomentaryButtonControl(saveRect, EmptyClickActionFunc, "SAVE", buttonStyle);
 		savePresetButton->SetActionFunction([this](IControl* pCaller) {
+#if defined(WEB_API)
+			(void)pCaller;
+			SavePresetFile("IntelliSplit.isplitpreset");
+#else
 			WDL_String fileName("IntelliSplit.isplitpreset");
 			WDL_String path;
 			pCaller->GetUI()->PromptForFile(fileName, path, EFileAction::Save, "isplitpreset",
@@ -539,15 +655,24 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 						return;
 
 					const bool saved = SavePresetFile(selectedFile.Get());
-					if (GetUI())
-						GetUI()->ShowMessageBox(saved ? "Preset saved." : "Could not save preset. Check the file path and permissions.",
-							"IntelliSplit Preset", kMB_OK);
+#if defined(WEB_API)
+					if (!saved)
+						ShowUIMessage("Could not save preset.", "IntelliSplit Preset");
+#else
+					ShowUIMessage(saved ? "Preset saved." : "Could not save preset. Check the file path and permissions.",
+						"IntelliSplit Preset");
+#endif
 				});
+#endif
 		});
 		pGraphics->AttachControl(savePresetButton);
 
 		auto loadPresetButton = new MomentaryButtonControl(loadRect, EmptyClickActionFunc, "LOAD", buttonStyle);
 		loadPresetButton->SetActionFunction([this](IControl* pCaller) {
+#if defined(WEB_API)
+			(void)pCaller;
+			PromptForWebFile(kWebLoadPresetRequest, ".isplitpreset", 64 * 1024 * 1024 + 1024);
+#else
 			WDL_String fileName;
 			WDL_String path;
 			pCaller->GetUI()->PromptForFile(fileName, path, EFileAction::Open, "isplitpreset",
@@ -556,10 +681,15 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 						return;
 
 					const bool loaded = LoadPresetFile(selectedFile.Get());
-					if (GetUI())
-						GetUI()->ShowMessageBox(loaded ? "Preset loaded." : "Invalid or unreadable preset. No parameters were changed.",
-							"IntelliSplit Preset", kMB_OK);
+#if defined(WEB_API)
+					if (!loaded)
+						ShowUIMessage("Invalid or unreadable preset.", "IntelliSplit Preset");
+#else
+					ShowUIMessage(loaded ? "Preset loaded." : "Invalid or unreadable preset. No parameters were changed.",
+						"IntelliSplit Preset");
+#endif
 				});
+#endif
 		});
 		pGraphics->AttachControl(loadPresetButton);
 
@@ -614,6 +744,10 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 			trainingY + trainingButtonHeight, trainingButtonWidth, trainingButtonHeight);
 		auto exportDatasetButton = new MomentaryButtonControl(exportDatasetRect, EmptyClickActionFunc, "EXPORT CSV", buttonStyle);
 		exportDatasetButton->SetActionFunction([this](IControl* pCaller) {
+#if defined(WEB_API)
+			(void)pCaller;
+			ExportTrainingDataset("IntelliSplitTraining.csv");
+#else
 			WDL_String fileName("IntelliSplitTraining.csv");
 			WDL_String path;
 			pCaller->GetUI()->PromptForFile(fileName, path, EFileAction::Save, "csv",
@@ -621,6 +755,7 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 					if (selectedFile.GetLength())
 						ExportTrainingDataset(selectedFile.Get());
 				});
+#endif
 		});
 		pGraphics->AttachControl(exportDatasetButton);
 
@@ -628,6 +763,10 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 			exportDatasetRect.T, trainingButtonWidth, trainingButtonHeight);
 		auto loadCsvButton = new MomentaryButtonControl(loadCsvRect, EmptyClickActionFunc, "LOAD CSV", buttonStyle);
 		loadCsvButton->SetActionFunction([this](IControl* pCaller) {
+#if defined(WEB_API)
+			(void)pCaller;
+			PromptForWebFile(kWebImportTrainingCsv, ".csv", 16 * 1024 * 1024);
+#else
 			WDL_String fileName;
 			WDL_String path;
 			pCaller->GetUI()->PromptForFile(fileName, path, EFileAction::Open, "csv",
@@ -635,6 +774,7 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 					if (selectedFile.GetLength())
 						ImportTrainingDataset(selectedFile.Get());
 				});
+#endif
 		});
 		pGraphics->AttachControl(loadCsvButton);
 
@@ -648,12 +788,13 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 					if (result != kYES)
 						return;
 
+#if defined(WEB_API)
+					SendArbitraryMsgFromUI(kWebClearTrainingData);
+#else
 					StopTrainingCapture();
 					if (!mTrainingDatasetWorker.ClearExamples())
 					{
-						if (GetUI())
-							GetUI()->ShowMessageBox("Could not clear the training examples.",
-								"IntelliSplit Training", kMB_OK);
+						ShowUIMessage("Could not clear the training examples.", "IntelliSplit Training");
 						return;
 					}
 
@@ -661,9 +802,8 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 					mNeuralInferenceWorker.RequestModelClear();
 					mPresetLoadPending.store(true, std::memory_order_release);
 					RefreshTrainingStatus();
-					if (GetUI())
-						GetUI()->ShowMessageBox("Training examples and loaded model cleared.",
-							"IntelliSplit Training", kMB_OK);
+					ShowUIMessage("Training examples and loaded model cleared.", "IntelliSplit Training");
+#endif
 				});
 		});
 		pGraphics->AttachControl(clearDatasetButton);
@@ -681,6 +821,11 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 		mTrainingStatusControl = new TrainingStatusControl(trainingStatusRect, mTrainingCapture,
 			mTrainingDatasetWorker, mNeuralInferenceWorker, mNeuralScheduleOverflows,
 			mRoutingAssignmentOverflows);
+#if defined(WEB_API)
+		if (!mLastWebTrainingStatus.empty())
+			static_cast<TrainingStatusControl*>(mTrainingStatusControl)->SetRemoteStatus(
+				mLastWebTrainingStatus);
+#endif
 		pGraphics->AttachControl(mTrainingStatusControl);
 
 		const IRECT globalSearchRect = IRECT::MakeXYWH(
@@ -701,7 +846,9 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 
 		UISnapshot initialSnapshot;
 		std::uint32_t snapshotSequence = 0;
+#if IPLUG_DSP
 		if (!ReadUISnapshot(initialSnapshot, snapshotSequence) || snapshotSequence == 0)
+#endif
 		{
 			initialSnapshot.markerPosition = static_cast<float>(GetParam(kSplit)->Value());
 			initialSnapshot.neuralMode = GetParam(kAlgorithm)->Int() == kNeuralAlgorithmIndex;
@@ -721,8 +868,11 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 }
 
 #if IPLUG_DSP
-void IntelliSplit::ProcessBlock(sample**, sample**, int nFrames)
+void IntelliSplit::ProcessBlock(sample**, sample** outputs, int nFrames)
 {
+	for (int channel = 0; channel < NChannelsConnected(ERoute::kOutput); ++channel)
+		std::fill_n(outputs[channel], nFrames, sample{});
+
 	ApplyPendingUICommands();
 
 	const std::int64_t blockEnd = mCurrentSample + nFrames;
@@ -857,6 +1007,42 @@ void IntelliSplit::ProcessMidiMsg(const IMidiMsg& msg)
 
 	ProcessMidiMsgImmediate(msg);
 }
+
+#if defined(WAM_API)
+bool IntelliSplit::SendMidiMsg(const IMidiMsg& msg)
+{
+	const std::uint32_t write = mWebMidiOutputWrite.load(std::memory_order_relaxed);
+	const std::uint32_t read = mWebMidiOutputRead.load(std::memory_order_acquire);
+	if (write - read >= kWebMidiQueueCapacity)
+	{
+		mRoutingAssignmentOverflows.fetch_add(1, std::memory_order_relaxed);
+		return false;
+	}
+
+	mWebMidiOutputQueue[write & (kWebMidiQueueCapacity - 1)] = msg;
+	mWebMidiOutputWrite.store(write + 1, std::memory_order_release);
+	return true;
+}
+
+void IntelliSplit::FlushWebMidiOutput() noexcept
+{
+	std::uint32_t read = mWebMidiOutputRead.load(std::memory_order_relaxed);
+	const std::uint32_t write = mWebMidiOutputWrite.load(std::memory_order_acquire);
+	while (read != write)
+	{
+		const IMidiMsg& msg = mWebMidiOutputQueue[read & (kWebMidiQueueCapacity - 1)];
+		const std::uint8_t midiBytes[] = {
+			static_cast<std::uint8_t>(msg.mStatus),
+			static_cast<std::uint8_t>(msg.mData1),
+			static_cast<std::uint8_t>(msg.mData2)
+		};
+		SendArbitraryMsgFromDelegate(
+			kWebMidiOutputMessage, sizeof(midiBytes), midiBytes);
+		++read;
+	}
+	mWebMidiOutputRead.store(read, std::memory_order_release);
+}
+#endif
 
 void IntelliSplit::ProcessMidiMsgImmediate(
 	const IMidiMsg& msg,
@@ -1600,15 +1786,28 @@ intellisplit::SplitParameters IntelliSplit::GetSplitParameters() const
 	return parameters;
 }
 
+void IntelliSplit::ShowUIMessage(const char* message, const char* title)
+{
+#if defined(IPLUG_EDITOR) && IPLUG_EDITOR
+	if (GetUI())
+		GetUI()->ShowMessageBox(message, title, kMB_OK);
+#elif defined(WAM_API)
+	(void)title;
+	SendArbitraryMsgFromDelegate(
+		kWebStatusMessage, static_cast<int>(std::strlen(message) + 1), message);
+#else
+	(void)message;
+	(void)title;
+#endif
+}
+
 void IntelliSplit::StartTrainingCapture(intellisplit::TrainingHand hand)
 {
 	const intellisplit::DatasetTrainingState trainingState = mTrainingDatasetWorker.TrainingState();
 	if (trainingState == intellisplit::DatasetTrainingState::Queued ||
 		trainingState == intellisplit::DatasetTrainingState::Training)
 	{
-		if (GetUI())
-			GetUI()->ShowMessageBox("Wait for training to finish before starting another capture.",
-				"IntelliSplit Training", kMB_OK);
+		ShowUIMessage("Wait for training to finish before starting another capture.", "IntelliSplit Training");
 		return;
 	}
 
@@ -1621,8 +1820,7 @@ void IntelliSplit::StartTrainingCapture(intellisplit::TrainingHand hand)
 		mPendingAlgorithmIndex.store(GetParam(kAlgorithm)->Int(), std::memory_order_release);
 	if (!mTrainingCapture.Begin(hand))
 	{
-		if (GetUI())
-			GetUI()->ShowMessageBox("Could not start the training capture.", "IntelliSplit Training", kMB_OK);
+		ShowUIMessage("Could not start the training capture.", "IntelliSplit Training");
 		return;
 	}
 
@@ -1637,8 +1835,7 @@ void IntelliSplit::ToggleTrainingCapturePause()
 {
 	if (!mTrainingCapture.Pause() && !mTrainingCapture.Resume())
 	{
-		if (GetUI())
-			GetUI()->ShowMessageBox("Start a RIGHT, LEFT or FULL capture before pausing.", "IntelliSplit Training", kMB_OK);
+		ShowUIMessage("Start a RIGHT, LEFT or FULL capture before pausing.", "IntelliSplit Training");
 		return;
 	}
 
@@ -1664,8 +1861,7 @@ void IntelliSplit::StartNativeTraining()
 	std::string error;
 	if (!mTrainingDatasetWorker.RequestTraining(error))
 	{
-		if (GetUI())
-			GetUI()->ShowMessageBox(error.c_str(), "IntelliSplit Training", kMB_OK);
+		ShowUIMessage(error.c_str(), "IntelliSplit Training");
 		return;
 	}
 	RefreshTrainingStatus();
@@ -1676,13 +1872,11 @@ void IntelliSplit::ExportTrainingDataset(const char* path)
 	std::string error;
 	if (!mTrainingDatasetWorker.ExportCsv(path, error))
 	{
-		if (GetUI())
-			GetUI()->ShowMessageBox(error.c_str(), "IntelliSplit Training", kMB_OK);
+		ShowUIMessage(error.c_str(), "IntelliSplit Training");
 		return;
 	}
 
-	if (GetUI())
-		GetUI()->ShowMessageBox("Training CSV exported.", "IntelliSplit Training", kMB_OK);
+	ShowUIMessage("Training CSV exported.", "IntelliSplit Training");
 }
 
 void IntelliSplit::ImportTrainingDataset(const char* path)
@@ -1690,28 +1884,246 @@ void IntelliSplit::ImportTrainingDataset(const char* path)
 	std::string error;
 	if (!mTrainingDatasetWorker.ImportCsv(path, error))
 	{
-		if (GetUI())
-			GetUI()->ShowMessageBox(error.c_str(), "IntelliSplit Training", kMB_OK);
+		ShowUIMessage(error.c_str(), "IntelliSplit Training");
 		return;
 	}
 
 	RefreshTrainingStatus();
-	if (GetUI())
-		GetUI()->ShowMessageBox("Sequence CSV loaded. Press TRAIN to build the model.",
-			"IntelliSplit Training", kMB_OK);
+	ShowUIMessage("Sequence CSV loaded. Press TRAIN to build the model.", "IntelliSplit Training");
 }
 
 void IntelliSplit::RefreshTrainingStatus()
 {
+#if defined(IPLUG_EDITOR) && IPLUG_EDITOR
 	if (mPauseCaptureButton)
 		mPauseCaptureButton->SetLabelStr(
 			mTrainingCapture.IsPaused() ? "RESUME" : "PAUSE");
 	if (mTrainingStatusControl)
 		mTrainingStatusControl->SetDirty(false);
+#elif defined(WAM_API)
+	char status[128];
+	const auto trainingState = mTrainingDatasetWorker.TrainingState();
+	intellisplit::TrainingHand hand = intellisplit::TrainingHand::Right;
+	const bool capturing = mTrainingCapture.CurrentHand(hand) && mTrainingCapture.IsCapturing();
+	const char* activity = "IDLE";
+	if (mTrainingDatasetWorker.HasFailed())
+		activity = "MEMORY ERROR";
+	else if (trainingState == intellisplit::DatasetTrainingState::Queued)
+		activity = "TRAIN QUEUED";
+	else if (trainingState == intellisplit::DatasetTrainingState::Training)
+	{
+		std::snprintf(status, sizeof(status), "TRAIN %u%% | %zu examples",
+			mTrainingDatasetWorker.TrainingProgress(), mTrainingDatasetWorker.ExampleCount());
+	}
+	else if (trainingState == intellisplit::DatasetTrainingState::Failed)
+		activity = "TRAIN ERROR";
+	else if (mTrainingCapture.IsPaused())
+		activity = "PAUSED";
+	else if (capturing)
+		activity = hand == intellisplit::TrainingHand::Right ? "CAPTURING RIGHT" :
+			hand == intellisplit::TrainingHand::Left ? "CAPTURING LEFT" : "CAPTURING FULL";
+	else if (trainingState == intellisplit::DatasetTrainingState::Ready)
+		activity = "MODEL READY";
+
+	if (trainingState != intellisplit::DatasetTrainingState::Training)
+		std::snprintf(status, sizeof(status), "%s | %zu examples",
+			activity, mTrainingDatasetWorker.ExampleCount());
+	if (mLastWebTrainingStatus != status)
+	{
+		mLastWebTrainingStatus = status;
+		SendArbitraryMsgFromDelegate(
+			kWebStatusMessage, static_cast<int>(std::strlen(status) + 1), status);
+	}
+#endif
+
 }
+
+void IntelliSplit::UpdateChannelModeButtons()
+{
+#if defined(IPLUG_EDITOR) && IPLUG_EDITOR
+	const double mode = GetParam(kButtonGroup)->GetNormalized();
+	const auto updateButton = [](IVButtonControl* button, bool selected) {
+		if (!button)
+			return;
+		button->SetValue(selected ? 1.0 : 0.0);
+		button->SetDirty(false);
+	};
+
+	updateButton(mLeftModeButton, mode == intellisplit::kChannelModeLeft);
+	updateButton(mMixModeButton, mode == intellisplit::kChannelModeMix);
+	updateButton(mRightModeButton, mode == intellisplit::kChannelModeRight);
+#endif
+}
+
+void IntelliSplit::OnRestoreState()
+{
+	Plugin::OnRestoreState();
+	mPresetLoadPending.store(true, std::memory_order_release);
+	UpdateSmoothingCoefficient();
+	mNeuralInferenceWorker.SetGlobalSearchEnabled(GetParam(kGlobalSearch)->Bool());
+	UpdateChannelModeButtons();
+	UpdateNeuralControls();
+}
+
+void IntelliSplit::OnUIOpen()
+{
+	mNeedsUISnapshot = true;
+	mNeuralInferenceWorker.SetGlobalSearchEnabled(GetParam(kGlobalSearch)->Bool());
+	UpdateNeuralControls();
+	Plugin::OnUIOpen();
+}
+
+int IntelliSplit::TransposeNoteByOctaves(int note, int octaves) const
+{
+	note += octaves * 12;
+
+	if (note < 0 || note >= intellisplit::kNumKeys)
+		return -1;
+
+	return note;
+}
+
+void IntelliSplit::OnUIClose()
+{
+	mBarGraphControl = nullptr;
+	mTrainingStatusControl = nullptr;
+	mPauseCaptureButton = nullptr;
+	mMinimumNoteControl = nullptr;
+	mDecayTimeControl = nullptr;
+	mNeuralLatencyControl = nullptr;
+	mHandReachControl = nullptr;
+	mCursorResistanceControl = nullptr;
+	mResetControl = nullptr;
+	mMaximumNoteControl = nullptr;
+	mGlobalSearchControl = nullptr;
+	mNeuralStatusLedControl = nullptr;
+	mPendingNeuralIndicator.store(NeuralIndicatorEvent::None, std::memory_order_release);
+	mLeftModeButton = nullptr;
+	mMixModeButton = nullptr;
+	mRightModeButton = nullptr;
+	mNeedsUISnapshot = false;
+	Plugin::OnUIClose();
+}
+
+void IntelliSplit::OnIdle()
+{
+#if defined(WAM_API)
+	FlushWebMidiOutput();
+#endif
+	RefreshTrainingStatus();
+	UpdateNeuralControls();
+#if defined(IPLUG_EDITOR) && IPLUG_EDITOR
+	const NeuralIndicatorEvent indicator =
+		mPendingNeuralIndicator.exchange(NeuralIndicatorEvent::None, std::memory_order_acq_rel);
+	if (mNeuralStatusLedControl && indicator != NeuralIndicatorEvent::None)
+		mNeuralStatusLedControl->Pulse(indicator == NeuralIndicatorEvent::Timeout);
+#endif
+	std::vector<std::uint8_t> trainedModelBytes;
+	intellisplit::DatasetTrainingMetrics trainingMetrics;
+	bool trainingSucceeded = false;
+	std::string trainingError;
+	if (mTrainingDatasetWorker.TakeTrainingResult(
+		trainedModelBytes, trainingMetrics, trainingSucceeded, trainingError))
+	{
+		if (!trainingSucceeded)
+		{
+			ShowUIMessage(trainingError.c_str(), "IntelliSplit Training");
+		}
+		else
+		{
+			std::string modelError;
+			std::vector<std::uint8_t> presetModelBytes;
+			try
+			{
+				intellisplit::NeuralSequenceModel sequenceModel;
+				if (!intellisplit::DeserializeNeuralSequenceModel(
+					trainedModelBytes.data(), trainedModelBytes.size(), sequenceModel, modelError))
+				{
+					ShowUIMessage(modelError.c_str(), "IntelliSplit Training");
+				}
+				else
+				{
+					presetModelBytes = trainedModelBytes;
+					if (!mNeuralInferenceWorker.RequestModelLoad(std::move(trainedModelBytes)))
+					{
+						ShowUIMessage("Could not queue the trained model for loading.", "IntelliSplit Training");
+					}
+					else
+					{
+						mNeuralModelBytes = std::move(presetModelBytes);
+						char message[320];
+						std::snprintf(message, sizeof(message),
+							"Sequence model trained and queued.\nTemplates: %zu; FULL target: %zu notes.\nAlignment: %.1f%%.",
+							trainingMetrics.trainingExamples, trainingMetrics.validationExamples,
+							trainingMetrics.accuracy * 100.0f);
+						ShowUIMessage(message, "IntelliSplit Training");
+					}
+				}
+			}
+			catch (const std::bad_alloc&)
+			{
+				ShowUIMessage("Not enough memory to activate the trained model.", "IntelliSplit Training");
+			}
+		}
+	}
+
+	const auto modelStatus = mNeuralInferenceWorker.ModelStatus();
+	if (modelStatus != mLastNeuralModelStatus)
+	{
+		mLastNeuralModelStatus = modelStatus;
+		if (modelStatus == intellisplit::NeuralModelStatus::Failed)
+		{
+			const std::string error = mNeuralInferenceWorker.ModelError();
+			ShowUIMessage(error.empty() ? "Neural model processing failed; uncertain notes will use cursor interpolation."
+				: error.c_str(), "IntelliSplit Neural");
+		}
+	}
+
+	UISnapshot snapshot;
+	std::uint32_t sequence = 0;
+	if (!ReadUISnapshot(snapshot, sequence))
+		return;
+
+	if (sequence == 0)
+	{
+		snapshot.markerPosition = static_cast<float>(GetParam(kSplit)->Value());
+		snapshot.neuralMode = GetParam(kAlgorithm)->Int() == kNeuralAlgorithmIndex;
+	}
+
+	if (!mNeedsUISnapshot && sequence == mLastUISnapshotSequence)
+		return;
+
+	SendControlMsgFromDelegate(
+		kBarGraphControl,
+		IBarGraphControl<intellisplit::kNumKeys>::kSnapshotMessageTag,
+		static_cast<int>(sizeof(snapshot)),
+		&snapshot);
+
+	mLastUISnapshotSequence = sequence;
+	mNeedsUISnapshot = false;
+}
+#endif
+
+#if defined(IPLUG_EDITOR) && IPLUG_EDITOR
+void IntelliSplit::OnParamChangeUI(int paramIdx, EParamSource source)
+{
+	if (paramIdx == kAlgorithm && source == kUI)
+		UpdateNeuralControls();
+
+	Plugin::OnParamChangeUI(paramIdx, source);
+}
+#endif
+
+#if defined(WEB_API)
+void IntelliSplit::OnParentWindowResize(int, int)
+{
+	// Keep the editor at its design size; the page scrolls on narrow viewports.
+}
+#endif
 
 void IntelliSplit::UpdateNeuralControls()
 {
+#if defined(IPLUG_EDITOR) && IPLUG_EDITOR
 	const bool neuralSelected = GetParam(kAlgorithm)->Int() == kNeuralAlgorithmIndex;
 	if (mDecayTimeControl)
 		mDecayTimeControl->SetDirty(false);
@@ -1745,10 +2157,12 @@ void IntelliSplit::UpdateNeuralControls()
 		mNeuralStatusLedControl->SetDirty(false);
 	}
 	LayoutTopRowControls();
+#endif
 }
 
 void IntelliSplit::LayoutTopRowControls()
 {
+#if defined(IPLUG_EDITOR) && IPLUG_EDITOR
 	if (!GetUI() || !mMinimumNoteControl || !mDecayTimeControl ||
 		!mCursorResistanceControl || !mNeuralLatencyControl || !mHandReachControl ||
 		!mResetControl || !mMaximumNoteControl)
@@ -1817,170 +2231,337 @@ void IntelliSplit::LayoutTopRowControls()
 
 	if (controlsMoved)
 		GetUI()->SetAllControlsDirty();
+#endif
 }
 
-void IntelliSplit::UpdateChannelModeButtons()
+#if defined(WAM_API)
+bool IntelliSplit::OnMessage(int msgTag, int ctrlTag, int dataSize, const void* pData)
 {
-	const double mode = GetParam(kButtonGroup)->GetNormalized();
-	const auto updateButton = [](IVButtonControl* button, bool selected) {
-		if (!button)
-			return;
-		button->SetValue(selected ? 1.0 : 0.0);
-		button->SetDirty(false);
+	if (ctrlTag != kNoTag)
+		return false;
+
+	switch (msgTag)
+	{
+	case kWebStartTrainingCapture:
+	{
+		if (!pData || dataSize != static_cast<int>(sizeof(int)))
+			return false;
+		int hand = 0;
+		std::memcpy(&hand, pData, sizeof(hand));
+		if (hand < static_cast<int>(intellisplit::TrainingHand::Right) ||
+			hand > static_cast<int>(intellisplit::TrainingHand::Full))
+			return false;
+		StartTrainingCapture(static_cast<intellisplit::TrainingHand>(hand));
+		return true;
+	}
+	case kWebToggleTrainingCapturePause:
+		ToggleTrainingCapturePause();
+		return true;
+	case kWebStopTrainingCapture:
+		StopTrainingCapture();
+		return true;
+	case kWebStartTraining:
+		StartNativeTraining();
+		return true;
+	case kWebClearTrainingData:
+		StopTrainingCapture();
+		if (!mTrainingDatasetWorker.ClearExamples())
+		{
+			ShowUIMessage("Could not clear the training examples.", "IntelliSplit Training");
+			return true;
+		}
+		mNeuralModelBytes.clear();
+		mNeuralInferenceWorker.RequestModelClear();
+		mPresetLoadPending.store(true, std::memory_order_release);
+		ShowUIMessage("Training examples and loaded model cleared.", "IntelliSplit Training");
+		return true;
+	case kWebImportTrainingCsv:
+	{
+		constexpr int kMaxCsvTransferBytes = 16 * 1024 * 1024;
+		const char* path = "/tmp/IntelliSplitWebImport.csv";
+		if (!pData || dataSize <= 0 || dataSize > kMaxCsvTransferBytes)
+		{
+			ShowUIMessage("The training CSV is empty or exceeds the 16 MB import limit.",
+				"IntelliSplit Training");
+			return true;
+		}
+		std::ofstream csv(path, std::ios::binary | std::ios::trunc);
+		csv.write(static_cast<const char*>(pData), dataSize);
+		csv.close();
+		std::string error;
+		if (!csv || !mTrainingDatasetWorker.ImportCsv(path, error))
+			ShowUIMessage(error.empty() ? "Could not import the training CSV." : error.c_str(),
+				"IntelliSplit Training");
+		else
+			ShowUIMessage("Sequence CSV loaded. Press TRAIN to build the model.",
+				"IntelliSplit Training");
+		return true;
+	}
+	case kWebExportTrainingCsv:
+	{
+		const char* path = "/tmp/IntelliSplitWebExport.csv";
+		std::string error;
+		if (!mTrainingDatasetWorker.ExportCsv(path, error))
+		{
+			ShowUIMessage(error.c_str(), "IntelliSplit Training");
+			return true;
+		}
+		std::ifstream csv(path, std::ios::binary | std::ios::ate);
+		std::streamoff size = -1;
+		if (csv)
+			size = static_cast<std::streamoff>(csv.tellg());
+		if (!csv || size <= 0 || size > 16 * 1024 * 1024)
+		{
+			ShowUIMessage("The exported training CSV is empty or exceeds 16 MB.",
+				"IntelliSplit Training");
+			return true;
+		}
+		std::vector<std::uint8_t> bytes;
+		try
+		{
+			bytes.resize(static_cast<std::size_t>(size));
+		}
+		catch (const std::bad_alloc&)
+		{
+			ShowUIMessage("Not enough memory to export the training CSV.",
+				"IntelliSplit Training");
+			return true;
+		}
+		csv.seekg(0, std::ios::beg);
+		csv.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+		if (!csv || static_cast<std::size_t>(csv.gcount()) != bytes.size())
+		{
+			ShowUIMessage("Could not read the exported training CSV.", "IntelliSplit Training");
+			return true;
+		}
+		SendArbitraryMsgFromDelegate(
+			kWebExportTrainingCsvResult, static_cast<int>(bytes.size()), bytes.data());
+		return true;
+	}
+	case kWebSavePresetRequest:
+	{
+		const char* path = "/tmp/IntelliSplitWebPreset.isplitpreset";
+		if (!SavePresetFile(path))
+		{
+			ShowUIMessage("Could not save preset.", "IntelliSplit Preset");
+			return true;
+		}
+		std::ifstream preset(path, std::ios::binary | std::ios::ate);
+		std::streamoff size = -1;
+		if (preset)
+			size = static_cast<std::streamoff>(preset.tellg());
+		if (!preset || size <= 0 || size > 64 * 1024 * 1024 + 1024)
+		{
+			ShowUIMessage("The preset is empty or exceeds the 64 MB limit.",
+				"IntelliSplit Preset");
+			return true;
+		}
+		std::vector<std::uint8_t> bytes;
+		try
+		{
+			bytes.resize(static_cast<std::size_t>(size));
+		}
+		catch (const std::bad_alloc&)
+		{
+			ShowUIMessage("Not enough memory to export the preset.", "IntelliSplit Preset");
+			return true;
+		}
+		preset.seekg(0, std::ios::beg);
+		preset.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+		if (!preset || static_cast<std::size_t>(preset.gcount()) != bytes.size())
+		{
+			ShowUIMessage("Could not read the saved preset.", "IntelliSplit Preset");
+			return true;
+		}
+		SendArbitraryMsgFromDelegate(
+			kWebSavePresetResult, static_cast<int>(bytes.size()), bytes.data());
+		return true;
+	}
+	case kWebLoadPresetRequest:
+	{
+		const char* path = "/tmp/IntelliSplitWebLoad.isplitpreset";
+		if (!pData || dataSize <= 0 || dataSize > 64 * 1024 * 1024 + 1024)
+		{
+			ShowUIMessage("The preset is empty or exceeds the 64 MB limit.",
+				"IntelliSplit Preset");
+			return true;
+		}
+		std::ofstream preset(path, std::ios::binary | std::ios::trunc);
+		preset.write(static_cast<const char*>(pData), dataSize);
+		preset.close();
+		if (!preset || !LoadPresetFile(path))
+			ShowUIMessage("Invalid or unreadable preset. No parameters were changed.",
+				"IntelliSplit Preset");
+		else
+			ShowUIMessage("Preset loaded.", "IntelliSplit Preset");
+		return true;
+	}
+	default:
+		return false;
+	}
+}
+#elif defined(WEB_API)
+bool IntelliSplit::OnMessage(int msgTag, int ctrlTag, int dataSize, const void* pData)
+{
+	if (ctrlTag != kNoTag || !pData || dataSize <= 0)
+		return false;
+
+	const auto* bytes = static_cast<const std::uint8_t*>(pData);
+	if (msgTag == kWebMidiOutputMessage && dataSize == 3)
+	{
+		EM_ASM({
+			const wam = window["IntelliSplit_WAM"];
+			if (wam && wam.midiOut) {
+				try {
+					wam.midiOut.send([$0, $1, $2]);
+				} catch (error) {
+					console.error("IntelliSplit MIDI output failed:", error);
+				}
+			}
+		}, bytes[0], bytes[1], bytes[2]);
+		return true;
+	}
+
+	if (msgTag == kWebStatusMessage && dataSize <= 4096)
+	{
+		const auto* status = static_cast<const char*>(pData);
+		const std::size_t statusLength = strnlen(status, static_cast<std::size_t>(dataSize));
+		mLastWebTrainingStatus.assign(status, statusLength);
+		if (mTrainingStatusControl)
+			static_cast<TrainingStatusControl*>(mTrainingStatusControl)->SetRemoteStatus(
+				mLastWebTrainingStatus);
+		return true;
+	}
+
+	const auto downloadFile = [this, dataSize, bytes](
+		std::string& fileName, const char* mimeType, const char* message) {
+		if (fileName.empty())
+		{
+			ShowUIMessage("No download filename is available.", "IntelliSplit");
+			return false;
+		}
+
+		EM_ASM({
+			const blob = new Blob([Module.HEAPU8.slice($0, $0 + $1)], {
+				type: Module.UTF8ToString($2)
+			});
+			const url = URL.createObjectURL(blob);
+			const link = document.createElement('a');
+			link.href = url;
+			link.download = Module.UTF8ToString($3);
+			document.body.appendChild(link);
+			link.click();
+			link.remove();
+			setTimeout(() => URL.revokeObjectURL(url), 1000);
+		}, bytes, dataSize, mimeType, fileName.c_str());
+		fileName.clear();
+		ShowUIMessage(message, "IntelliSplit");
+		return true;
 	};
 
-	updateButton(mLeftModeButton, mode == intellisplit::kChannelModeLeft);
-	updateButton(mMixModeButton, mode == intellisplit::kChannelModeMix);
-	updateButton(mRightModeButton, mode == intellisplit::kChannelModeRight);
-}
-
-void IntelliSplit::OnRestoreState()
-{
-	Plugin::OnRestoreState();
-	mPresetLoadPending.store(true, std::memory_order_release);
-	UpdateSmoothingCoefficient();
-	mNeuralInferenceWorker.SetGlobalSearchEnabled(GetParam(kGlobalSearch)->Bool());
-	UpdateChannelModeButtons();
-	UpdateNeuralControls();
-}
-
-void IntelliSplit::OnUIOpen()
-{
-	mNeedsUISnapshot = true;
-	mNeuralInferenceWorker.SetGlobalSearchEnabled(GetParam(kGlobalSearch)->Bool());
-	UpdateNeuralControls();
-	Plugin::OnUIOpen();
-}
-
-int IntelliSplit::TransposeNoteByOctaves(int note, int octaves) const
-{
-	note += octaves * 12;
-
-	if (note < 0 || note >= intellisplit::kNumKeys)
-		return -1;
-
-	return note;
-}
-
-void IntelliSplit::OnUIClose()
-{
-	mBarGraphControl = nullptr;
-	mTrainingStatusControl = nullptr;
-	mPauseCaptureButton = nullptr;
-	mMinimumNoteControl = nullptr;
-	mDecayTimeControl = nullptr;
-	mNeuralLatencyControl = nullptr;
-	mHandReachControl = nullptr;
-	mCursorResistanceControl = nullptr;
-	mResetControl = nullptr;
-	mMaximumNoteControl = nullptr;
-	mGlobalSearchControl = nullptr;
-	mNeuralStatusLedControl = nullptr;
-	mPendingNeuralIndicator.store(NeuralIndicatorEvent::None, std::memory_order_release);
-	mLeftModeButton = nullptr;
-	mMixModeButton = nullptr;
-	mRightModeButton = nullptr;
-	mNeedsUISnapshot = false;
-	Plugin::OnUIClose();
-}
-
-void IntelliSplit::OnIdle()
-{
-	RefreshTrainingStatus();
-	UpdateNeuralControls();
-	const NeuralIndicatorEvent indicator =
-		mPendingNeuralIndicator.exchange(NeuralIndicatorEvent::None, std::memory_order_acq_rel);
-	if (mNeuralStatusLedControl && indicator != NeuralIndicatorEvent::None)
-		mNeuralStatusLedControl->Pulse(indicator == NeuralIndicatorEvent::Timeout);
-	std::vector<std::uint8_t> trainedModelBytes;
-	intellisplit::DatasetTrainingMetrics trainingMetrics;
-	bool trainingSucceeded = false;
-	std::string trainingError;
-	if (mTrainingDatasetWorker.TakeTrainingResult(
-		trainedModelBytes, trainingMetrics, trainingSucceeded, trainingError))
+	if (msgTag == kWebExportTrainingCsvResult)
 	{
-		if (!trainingSucceeded)
-		{
-			if (GetUI())
-				GetUI()->ShowMessageBox(trainingError.c_str(), "IntelliSplit Training", kMB_OK);
-		}
+		if (dataSize > 16 * 1024 * 1024)
+			ShowUIMessage("The exported training CSV exceeds the 16 MB limit.",
+				"IntelliSplit Training");
 		else
-		{
-			std::string modelError;
-			std::vector<std::uint8_t> presetModelBytes;
-			try
-			{
-				intellisplit::NeuralSequenceModel sequenceModel;
-				if (!intellisplit::DeserializeNeuralSequenceModel(
-					trainedModelBytes.data(), trainedModelBytes.size(), sequenceModel, modelError))
-				{
-					if (GetUI())
-						GetUI()->ShowMessageBox(modelError.c_str(), "IntelliSplit Training", kMB_OK);
-				}
-				else
-				{
-					presetModelBytes = trainedModelBytes;
-					if (!mNeuralInferenceWorker.RequestModelLoad(std::move(trainedModelBytes)))
-					{
-						if (GetUI())
-							GetUI()->ShowMessageBox("Could not queue the trained model for loading.",
-								"IntelliSplit Training", kMB_OK);
-					}
-					else
-					{
-						mNeuralModelBytes = std::move(presetModelBytes);
-						char message[320];
-						std::snprintf(message, sizeof(message),
-							"Sequence model trained and queued.\nTemplates: %zu; FULL target: %zu notes.\nAlignment: %.1f%%.",
-							trainingMetrics.trainingExamples, trainingMetrics.validationExamples,
-							trainingMetrics.accuracy * 100.0f);
-						if (GetUI())
-							GetUI()->ShowMessageBox(message, "IntelliSplit Training", kMB_OK);
-					}
-				}
-			}
-			catch (const std::bad_alloc&)
-			{
-				if (GetUI())
-					GetUI()->ShowMessageBox("Not enough memory to activate the trained model.",
-						"IntelliSplit Training", kMB_OK);
-			}
-		}
+			downloadFile(mPendingCsvExportPath, "text/csv", "Training CSV downloaded.");
+		return true;
 	}
-
-	const auto modelStatus = mNeuralInferenceWorker.ModelStatus();
-	if (modelStatus != mLastNeuralModelStatus)
+	if (msgTag == kWebSavePresetResult)
 	{
-		mLastNeuralModelStatus = modelStatus;
-		if (modelStatus == intellisplit::NeuralModelStatus::Failed && GetUI())
-		{
-			const std::string error = mNeuralInferenceWorker.ModelError();
-			GetUI()->ShowMessageBox(error.empty() ? "Neural model processing failed; uncertain notes will use cursor interpolation."
-				: error.c_str(), "IntelliSplit Neural", kMB_OK);
-		}
+		if (dataSize > 64 * 1024 * 1024 + 1024)
+			ShowUIMessage("The preset exceeds the 64 MB limit.", "IntelliSplit Preset");
+		else
+			downloadFile(mPendingPresetSavePath, "application/octet-stream", "Preset downloaded.");
+		return true;
 	}
+	return false;
+}
 
-	UISnapshot snapshot;
-	std::uint32_t sequence = 0;
-	if (!ReadUISnapshot(snapshot, sequence))
+void IntelliSplit::StartTrainingCapture(intellisplit::TrainingHand hand)
+{
+	const int value = static_cast<int>(hand);
+	SendArbitraryMsgFromUI(kWebStartTrainingCapture, kNoTag, sizeof(value), &value);
+}
+
+void IntelliSplit::ToggleTrainingCapturePause()
+{
+	SendArbitraryMsgFromUI(kWebToggleTrainingCapturePause);
+}
+
+void IntelliSplit::StopTrainingCapture()
+{
+	SendArbitraryMsgFromUI(kWebStopTrainingCapture);
+}
+
+void IntelliSplit::StartNativeTraining()
+{
+	SendArbitraryMsgFromUI(kWebStartTraining);
+}
+
+void IntelliSplit::ExportTrainingDataset(const char* path)
+{
+	if (!path || !path[0])
+		return;
+	mPendingCsvExportPath = path;
+	SendArbitraryMsgFromUI(kWebExportTrainingCsv);
+}
+
+void IntelliSplit::ImportTrainingDataset(const char* path)
+{
+	constexpr std::uint64_t kMaxCsvTransferBytes = 16u * 1024u * 1024u;
+	if (!path || !path[0])
 		return;
 
-	if (sequence == 0)
+	std::ifstream csv(std::filesystem::u8path(path), std::ios::binary | std::ios::ate);
+	if (!csv)
 	{
-		snapshot.markerPosition = static_cast<float>(GetParam(kSplit)->Value());
-		snapshot.neuralMode = GetParam(kAlgorithm)->Int() == kNeuralAlgorithmIndex;
+		ShowUIMessage("Could not open the training CSV.", "IntelliSplit Training");
+		return;
+	}
+	const std::streamoff size = csv.tellg();
+	if (size <= 0 || static_cast<std::uint64_t>(size) > kMaxCsvTransferBytes)
+	{
+		ShowUIMessage("The training CSV is empty or exceeds the 16 MB import limit.",
+			"IntelliSplit Training");
+		return;
 	}
 
-	if (!mNeedsUISnapshot && sequence == mLastUISnapshotSequence)
+	std::vector<std::uint8_t> bytes;
+	try
+	{
+		bytes.resize(static_cast<std::size_t>(size));
+	}
+	catch (const std::bad_alloc&)
+	{
+		ShowUIMessage("Not enough memory to import the training CSV.", "IntelliSplit Training");
 		return;
+	}
+	csv.seekg(0, std::ios::beg);
+	csv.read(reinterpret_cast<char*>(bytes.data()), static_cast<std::streamsize>(bytes.size()));
+	if (!csv || static_cast<std::size_t>(csv.gcount()) != bytes.size())
+	{
+		ShowUIMessage("Could not read the training CSV.", "IntelliSplit Training");
+		return;
+	}
 
-	SendControlMsgFromDelegate(
-		kBarGraphControl,
-		IBarGraphControl<intellisplit::kNumKeys>::kSnapshotMessageTag,
-		static_cast<int>(sizeof(snapshot)),
-		&snapshot);
+	SendArbitraryMsgFromUI(
+		kWebImportTrainingCsv, kNoTag, static_cast<int>(bytes.size()), bytes.data());
+}
 
-	mLastUISnapshotSequence = sequence;
-	mNeedsUISnapshot = false;
+void IntelliSplit::UpdateSmoothingCoefficient() noexcept
+{
+	mSmoothingCoefficient.store(
+		Utils::ComputeSmoothingP(
+			static_cast<float>(intellisplit::kUpdateIntervalMs),
+			static_cast<float>(GetParam(kParamPSmooth)->Value())),
+		std::memory_order_relaxed);
+}
+
+void IntelliSplit::ShowUIMessage(const char* message, const char* title)
+{
+	if (GetUI())
+		GetUI()->ShowMessageBox(message, title, kMB_OK);
 }
 #endif

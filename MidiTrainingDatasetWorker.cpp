@@ -113,11 +113,13 @@ void ApplyRandomTransposition(MidiFeatureVector& features, std::mt19937& random)
 }
 }
 
-intellisplit::MidiTrainingDatasetWorker::MidiTrainingDatasetWorker(MidiTrainingCapture& capture)
+intellisplit::MidiTrainingDatasetWorker::MidiTrainingDatasetWorker(
+  MidiTrainingCapture& capture, bool startWorker)
   : mCapture(capture)
 {
   mExamples.reserve(256);
-  mThread = std::thread(&MidiTrainingDatasetWorker::Run, this);
+  if (startWorker)
+    mThread = std::thread(&MidiTrainingDatasetWorker::Run, this);
 }
 
 intellisplit::MidiTrainingDatasetWorker::~MidiTrainingDatasetWorker()
