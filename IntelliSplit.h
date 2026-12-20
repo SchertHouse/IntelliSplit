@@ -226,6 +226,7 @@ private:
 	std::array<iplug::IMidiMsg, kWebMidiQueueCapacity> mWebMidiOutputQueue{};
 	std::atomic<std::uint32_t> mWebMidiOutputWrite{0};
 	std::atomic<std::uint32_t> mWebMidiOutputRead{0};
+	std::atomic<bool> mWebMidiOutputPanicPending{false};
 	void FlushWebMidiOutput() noexcept;
 #endif
 

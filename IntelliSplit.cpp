@@ -29,6 +29,11 @@ extern "C" EMSCRIPTEN_KEEPALIVE void IntelliSplitWebFileLoaded(
 namespace
 {
 constexpr int kMaxOctaveShift = intellisplit::kNumKeys / 12;
+#if defined(WEB_API) || defined(WAM_API)
+constexpr int kAvailableAlgorithmModes = 2;
+#else
+constexpr int kAvailableAlgorithmModes = intellisplit::kNumAlgorithmModes;
+#endif
 
 #if defined(WEB_API)
 void PromptForWebFile(int messageTag, const char* accept, int maxSize)
@@ -392,7 +397,11 @@ IntelliSplit::IntelliSplit(const InstanceInfo& info)
 	GetParam(kButtonGroup)->InitInt("Channel Mode", 0, -1, 1);
 
 	GetParam(kParamRange)->InitDouble("Hand Reach (ST)", intellisplit::kHandRange, 0., 24., 1., "");
+#if defined(WEB_API) || defined(WAM_API)
+	GetParam(kAlgorithm)->InitEnum("Split Algorithm", 0, {"Dynamic", "Smooth Dynamic"});
+#else
 	GetParam(kAlgorithm)->InitEnum("Split Algorithm", 0, {"Dynamic", "Smooth Dynamic", "Neural"});
+#endif
 	GetParam(kNeuralLatency)->InitDouble("Neural Latency", 12., 0., 100., 1., "ms");
 	GetParam(kGlobalSearch)->InitBool("Global Search", true);
 	GetParam(kCursorResistance)->InitDouble("Cursor Resistance", 0., 0., 100., 1., "%");
@@ -1019,6 +1028,7 @@ bool IntelliSplit::SendMidiMsg(const IMidiMsg& msg)
 	if (write - read >= kWebMidiQueueCapacity)
 	{
 		mRoutingAssignmentOverflows.fetch_add(1, std::memory_order_relaxed);
+		mWebMidiOutputPanicPending.store(true, std::memory_order_release);
 		return false;
 	}
 
@@ -1044,6 +1054,30 @@ void IntelliSplit::FlushWebMidiOutput() noexcept
 		++read;
 	}
 	mWebMidiOutputRead.store(read, std::memory_order_release);
+
+	if (!mWebMidiOutputPanicPending.exchange(false, std::memory_order_acq_rel))
+		return;
+
+	mMidiRouting.Clear();
+	for (std::size_t note = 0; note < intellisplit::kMidiNoteCount; ++note)
+		mSplitAlgorithm->NoteOff(static_cast<intellisplit::MidiNote>(note));
+	mSplitAlgorithm->Reset(static_cast<float>(GetParam(kSplit)->Value()));
+	mNeuralScheduleHead = 0;
+	mNeuralScheduleCount = 0;
+	mNeuralSplitCursor.Reset(static_cast<float>(GetParam(kSplit)->Value()));
+	mNeuralInterpolationActive = false;
+	mNeuralResetPending = false;
+	PublishUISnapshot();
+
+	for (int channel = 0; channel < intellisplit::kNumChannels; ++channel)
+	{
+		const std::uint8_t sustainOff[] = {
+			static_cast<std::uint8_t>(0xB0 | channel), 64, 0};
+		const std::uint8_t allNotesOff[] = {
+			static_cast<std::uint8_t>(0xB0 | channel), 123, 0};
+		SendArbitraryMsgFromDelegate(kWebMidiOutputMessage, sizeof(sustainOff), sustainOff);
+		SendArbitraryMsgFromDelegate(kWebMidiOutputMessage, sizeof(allNotesOff), allNotesOff);
+	}
 }
 #endif
 
@@ -1719,7 +1753,7 @@ void IntelliSplit::ApplyPendingUICommands()
 	const bool trainingRoutingResetPending =
 		mTrainingRoutingResetPending.exchange(false, std::memory_order_acq_rel);
 	const bool requestedAlgorithmIsValid =
-		requestedAlgorithm >= 0 && requestedAlgorithm < intellisplit::kNumAlgorithmModes;
+		requestedAlgorithm >= 0 && requestedAlgorithm < kAvailableAlgorithmModes;
 	const bool requestedNeuralMode = requestedAlgorithm == kNeuralAlgorithmIndex;
 	const bool neuralModeChanged = requestedAlgorithmIsValid && requestedNeuralMode != mNeuralMode;
 	const bool algorithmChanged = requestedAlgorithmIsValid && !requestedNeuralMode &&

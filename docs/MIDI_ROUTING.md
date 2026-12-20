@@ -63,3 +63,6 @@ Viene inviato a entrambi i canali MIDI configurati.
 I messaggi MIDI System Common/System Real-Time, dati MPE oltre i casi supportati, SysEx e MTC seguono il ramo predefinito e non vengono inoltrati.
 
 Il plug-in dichiara `PLUG_DOES_MPE 0` in `config.h` e non interpreta l'espressione MPE per singola nota. Un dispositivo MPE può inviare note come MIDI classico, ma ogni Pitch Wheel segue la destinazione dell'ultima Note On inoltrata; l'espressione per-nota non viene preservata.
+
+## Uscita Web Audio
+La build WAM accoda i messaggi MIDI in uscita e li inoltra alla porta Web MIDI selezionata dal thread idle. Se la coda si satura, dopo averla svuotata invia Sustain Off e All Notes Off su tutti i canali e azzera lo stato delle note, per evitare note incantate.
