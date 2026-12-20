@@ -376,9 +376,9 @@ void CheckTrainingCombinationMatrix(
         aggregate.cursor += metrics.cursor;
         aggregate.targetNotes += metrics.targetNotes;
         assert(metrics.classified * 100 >= metrics.notes *
-          (globalSearchEnabled ? 60u : 45u));
+          (globalSearchEnabled ? 75u : 45u));
         assert(metrics.classified == 0 || metrics.correct * 100 >=
-          metrics.classified * (globalSearchEnabled ? 90u : 85u));
+          metrics.classified * (globalSearchEnabled ? 92u : 85u));
         assert(metrics.cursor * 100 >= metrics.targetNotes *
           (globalSearchEnabled ? 95u : 35u));
 
@@ -489,10 +489,10 @@ int main()
     globalPlaybackMetrics.classified, globalPlaybackMetrics.notes,
     globalPlaybackMetrics.correct, globalPlaybackMetrics.classified,
     globalMatcher.TargetCursor(), globalMatcher.TargetNoteCount());
-  assert(globalPlaybackMetrics.classified * 100 >= CountNoteOns(playbackFull) * 65);
-  assert(globalMatcher.TargetCursor() * 100 >= globalMatcher.TargetNoteCount() * 80);
+  assert(globalPlaybackMetrics.classified * 100 >= CountNoteOns(playbackFull) * 75);
+  assert(globalMatcher.TargetCursor() * 100 >= globalMatcher.TargetNoteCount() * 95);
   assert(globalPlaybackMetrics.classified == 0 ||
-    globalPlaybackMetrics.correct * 100 >= globalPlaybackMetrics.classified * 75);
+    globalPlaybackMetrics.correct * 100 >= globalPlaybackMetrics.classified * 90);
 
   CheckTrainingCombinationMatrix(fixtureDirectory);
 }

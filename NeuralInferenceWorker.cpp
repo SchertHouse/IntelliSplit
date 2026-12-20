@@ -29,9 +29,10 @@ constexpr double kMatcherChordReorderPenalty = 0.15;
 constexpr double kMatcherPositionPenaltyPerNote = 0.03;
 constexpr std::size_t kGlobalSearchWindowSize = 8;
 constexpr std::size_t kGlobalSearchMinimumNotes = 8;
+constexpr std::size_t kGlobalSearchMaximumEdits = 2;
 constexpr std::size_t kReliabilitySuspicionCount = 3;
 constexpr double kReliabilityMargin = 0.05;
-constexpr double kGlobalSearchMaximumCost = 2.5;
+constexpr double kGlobalSearchMaximumCost = 0.75;
 constexpr double kGlobalSearchMinimumMargin = 0.1;
 constexpr double kGlobalSearchPositionPenaltyPerNote = 0.03;
 constexpr double kGlobalSearchMaximumPositionPenalty = 0.3;
@@ -250,83 +251,280 @@ bool NeuralSequenceMatcher::FindGlobalMatch(
 
   const std::size_t windowSize = std::min(kGlobalSearchWindowSize, notes.size());
   const std::size_t liveStart = notes.size() - windowSize;
-  double bestScore = std::numeric_limits<double>::max();
-  double secondScore = std::numeric_limits<double>::max();
-  double bestSequenceCost = std::numeric_limits<double>::max();
-  std::size_t bestTargetIndex = mModel.targetNotes.size();
-  for (std::size_t targetIndexCandidate = 0;
-       targetIndexCandidate + windowSize <= mModel.targetNotes.size();
-       ++targetIndexCandidate)
+  const std::size_t livePrefixSize = windowSize - 1;
+  const std::size_t maximumTargetSpan =
+    windowSize + kGlobalSearchMaximumEdits;
+  const std::size_t targetCount = mModel.targetNotes.size();
+  const double infinity = std::numeric_limits<double>::max();
+
+  enum class Operation : std::uint8_t
   {
-    double candidateCost = 0.0;
-    bool valid = true;
-    std::array<TimingObservation, kGlobalSearchWindowSize - 1> timingObservations{};
-    std::size_t timingObservationCount = 0;
-    for (std::size_t offset = 0; offset < windowSize; ++offset)
+    None,
+    Match,
+    LiveInsertion,
+    TargetDeletion
+  };
+  struct AlignmentCell
+  {
+    double cost = std::numeric_limits<double>::max();
+    std::uint8_t previousLive = 0;
+    std::uint8_t previousTarget = 0;
+    std::uint8_t previousInsertions = 0;
+    std::uint8_t previousDeletions = 0;
+    Operation operation = Operation::None;
+  };
+  struct MatchedPair
+  {
+    std::size_t liveIndex = 0;
+    std::size_t targetIndex = 0;
+  };
+  struct CandidateScore
+  {
+    std::size_t targetIndex;
+    double score;
+    double sequenceCost;
+  };
+  constexpr std::size_t kMaxPrefixTargets =
+    kGlobalSearchWindowSize + kGlobalSearchMaximumEdits - 1;
+  constexpr std::size_t kEditStates = kGlobalSearchMaximumEdits + 1;
+  std::array<CandidateScore,
+    kGlobalSearchWindowSize + kGlobalSearchMaximumEdits> candidates{};
+  for (CandidateScore& candidate : candidates)
+    candidate = {targetCount, infinity, infinity};
+  double bestScore = infinity;
+  double secondScore = infinity;
+  double bestSequenceCost = infinity;
+  std::size_t bestTargetIndex = targetCount;
+
+  const auto noteCost = [](const LiveNote& live, const NeuralSequenceNote& target) {
+    const int pitchDifference = std::abs(
+      static_cast<int>(live.pitch) - static_cast<int>(target.pitch));
+    if (pitchDifference > kMatcherMaximumPitchDifference)
+      return std::numeric_limits<double>::max();
+    return pitchDifference * kMatcherPitchCostPerSemitone +
+      0.1 * static_cast<double>(std::abs(
+        static_cast<int>(live.velocity) - static_cast<int>(target.velocity))) /
+        127.0;
+  };
+  const auto updateCell = [](
+      AlignmentCell& destination,
+      double candidateCost,
+      std::size_t previousLive,
+      std::size_t previousTarget,
+      std::size_t previousInsertions,
+      std::size_t previousDeletions,
+      Operation operation) {
+    if (candidateCost >= destination.cost)
+      return;
+    destination.cost = candidateCost;
+    destination.previousLive = static_cast<std::uint8_t>(previousLive);
+    destination.previousTarget = static_cast<std::uint8_t>(previousTarget);
+    destination.previousInsertions = static_cast<std::uint8_t>(previousInsertions);
+    destination.previousDeletions = static_cast<std::uint8_t>(previousDeletions);
+    destination.operation = operation;
+  };
+
+  for (std::size_t targetStart = 0;
+       targetStart + windowSize - kGlobalSearchMaximumEdits <= targetCount;
+       ++targetStart)
+  {
+    const std::size_t availableTargetCount = targetCount - targetStart;
+    const std::size_t maxPrefixTargetCount = std::min(
+      kMaxPrefixTargets, availableTargetCount - 1);
+    AlignmentCell cells[kGlobalSearchWindowSize]
+      [kMaxPrefixTargets + 1][kEditStates][kEditStates]{};
+    cells[0][0][0][0].cost = 0.0;
+
+    for (std::size_t live = 0; live <= livePrefixSize; ++live)
     {
-      const LiveNote& live = notes[liveStart + offset];
-      const NeuralSequenceNote& target =
-        mModel.targetNotes[targetIndexCandidate + offset];
-      if (live.pitch != target.pitch)
+      for (std::size_t target = 0;
+           target <= maxPrefixTargetCount; ++target)
       {
-        valid = false;
-        break;
+        for (std::size_t insertions = 0;
+             insertions < kEditStates; ++insertions)
+        {
+          for (std::size_t deletions = 0;
+               deletions < kEditStates; ++deletions)
+          {
+            const AlignmentCell& current =
+              cells[live][target][insertions][deletions];
+            if (current.cost == infinity)
+              continue;
+
+            if (live < livePrefixSize &&
+                insertions < kGlobalSearchMaximumEdits)
+            {
+              updateCell(
+                cells[live + 1][target][insertions + 1][deletions],
+                current.cost + kMatcherInsertionPenalty,
+                live, target, insertions, deletions, Operation::LiveInsertion);
+            }
+            if (target < maxPrefixTargetCount &&
+                deletions < kGlobalSearchMaximumEdits)
+            {
+              updateCell(
+                cells[live][target + 1][insertions][deletions + 1],
+                current.cost + kMatcherGapPenalty,
+                live, target, insertions, deletions, Operation::TargetDeletion);
+            }
+            if (live < livePrefixSize && target < maxPrefixTargetCount)
+            {
+              const double matchCost = noteCost(
+                notes[liveStart + live],
+                mModel.targetNotes[targetStart + target]);
+              if (matchCost < infinity)
+              {
+                updateCell(
+                  cells[live + 1][target + 1][insertions][deletions],
+                  current.cost + matchCost,
+                  live, target, insertions, deletions, Operation::Match);
+              }
+            }
+          }
+        }
       }
-      candidateCost += 0.1 * static_cast<double>(std::abs(
-        static_cast<int>(live.velocity) - static_cast<int>(target.velocity))) / 127.0;
-      if (offset > 0)
-      {
-        const LiveNote& previousLive = notes[liveStart + offset - 1];
-        const NeuralSequenceNote& previousTarget =
-          mModel.targetNotes[targetIndexCandidate + offset - 1];
-        AddTimingObservation(
-          timingObservations,
-          timingObservationCount,
-          offset - 1,
-          live.sampleTime - previousLive.sampleTime,
-          target.sampleTime - previousTarget.sampleTime);
-      }
-    }
-    if (!valid)
-      continue;
-    candidateCost += TempoAdaptiveTimingCost(
-      timingObservations, timingObservationCount);
-    const double sequenceCost = candidateCost / static_cast<double>(windowSize);
-    double candidateScore = sequenceCost;
-    if (mTargetCursor > 0)
-    {
-      const std::size_t expectedTargetIndex = mTargetCursor +
-        (mUnreliableCount > 0 ? mUnreliableCount - 1 : 0);
-      const std::size_t candidateTargetIndex =
-        targetIndexCandidate + windowSize - 1;
-      const std::size_t distance = candidateTargetIndex >= expectedTargetIndex
-        ? candidateTargetIndex - expectedTargetIndex
-        : expectedTargetIndex - candidateTargetIndex;
-      const double positionPenalty = std::min(
-        static_cast<double>(distance) * kGlobalSearchPositionPenaltyPerNote,
-        kGlobalSearchMaximumPositionPenalty);
-      candidateScore += positionPenalty;
     }
 
-    if (candidateScore < bestScore)
+    const std::size_t minimumTargetSpan =
+      windowSize - kGlobalSearchMaximumEdits;
+    const std::size_t availableMaximumSpan =
+      std::min(maximumTargetSpan, availableTargetCount);
+    for (std::size_t targetSpan = minimumTargetSpan;
+         targetSpan <= availableMaximumSpan; ++targetSpan)
     {
-      secondScore = bestScore;
-      bestScore = candidateScore;
-      bestSequenceCost = sequenceCost;
-      bestTargetIndex = targetIndexCandidate;
+      const std::size_t finalTargetOffset = targetSpan - 1;
+      const std::size_t candidateTargetIndex =
+        targetStart + finalTargetOffset;
+      const double finalNoteCost = noteCost(
+        notes[liveStart + windowSize - 1],
+        mModel.targetNotes[candidateTargetIndex]);
+      if (finalNoteCost == infinity)
+        continue;
+
+      const std::size_t prefixTargetCount = finalTargetOffset;
+      for (std::size_t insertions = 0;
+           insertions < kEditStates; ++insertions)
+      {
+        for (std::size_t deletions = 0;
+             deletions < kEditStates; ++deletions)
+        {
+          const AlignmentCell& prefix =
+            cells[livePrefixSize][prefixTargetCount][insertions][deletions];
+          if (prefix.cost == infinity ||
+              targetSpan != windowSize - insertions + deletions)
+            continue;
+
+          std::array<MatchedPair, kGlobalSearchWindowSize> matchedPairs{};
+          std::size_t matchedCount = 0;
+          std::size_t live = livePrefixSize;
+          std::size_t target = prefixTargetCount;
+          std::size_t currentInsertions = insertions;
+          std::size_t currentDeletions = deletions;
+          while (live > 0 || target > 0)
+          {
+            const AlignmentCell& cell =
+              cells[live][target][currentInsertions][currentDeletions];
+            if (cell.operation == Operation::Match)
+            {
+              matchedPairs[matchedCount++] = {
+                liveStart + live - 1, targetStart + target - 1};
+            }
+            else if (cell.operation == Operation::None)
+            {
+              matchedCount = 0;
+              break;
+            }
+            live = cell.previousLive;
+            target = cell.previousTarget;
+            currentInsertions = cell.previousInsertions;
+            currentDeletions = cell.previousDeletions;
+          }
+          if (matchedCount == 0)
+            continue;
+
+          for (std::size_t left = 0; left < matchedCount / 2; ++left)
+            std::swap(matchedPairs[left], matchedPairs[matchedCount - left - 1]);
+          matchedPairs[matchedCount++] = {
+            liveStart + windowSize - 1, candidateTargetIndex};
+
+          std::array<TimingObservation, kGlobalSearchWindowSize - 1>
+            timingObservations{};
+          std::size_t timingObservationCount = 0;
+          for (std::size_t pair = 1; pair < matchedCount; ++pair)
+          {
+            const MatchedPair& previous = matchedPairs[pair - 1];
+            const MatchedPair& current = matchedPairs[pair];
+            AddTimingObservation(
+              timingObservations,
+              timingObservationCount,
+              pair - 1,
+              notes[current.liveIndex].sampleTime -
+                notes[previous.liveIndex].sampleTime,
+              mModel.targetNotes[current.targetIndex].sampleTime -
+                mModel.targetNotes[previous.targetIndex].sampleTime);
+          }
+
+          const double sequenceCost =
+            (prefix.cost + finalNoteCost +
+              TempoAdaptiveTimingCost(
+                timingObservations, timingObservationCount)) /
+            static_cast<double>(matchedCount);
+          double candidateScore = sequenceCost;
+          if (mTargetCursor > 0)
+          {
+            const std::size_t expectedTargetIndex = mTargetCursor +
+              (mUnreliableCount > 0 ? mUnreliableCount - 1 : 0);
+            const std::size_t distance =
+              candidateTargetIndex >= expectedTargetIndex
+                ? candidateTargetIndex - expectedTargetIndex
+                : expectedTargetIndex - candidateTargetIndex;
+            candidateScore += std::min(
+              static_cast<double>(distance) *
+                kGlobalSearchPositionPenaltyPerNote,
+              kGlobalSearchMaximumPositionPenalty);
+          }
+
+          CandidateScore& candidate =
+            candidates[candidateTargetIndex % candidates.size()];
+          if (candidate.targetIndex != candidateTargetIndex)
+          {
+            candidate = {candidateTargetIndex, infinity, infinity};
+          }
+          if (candidateScore < candidate.score)
+          {
+            candidate.score = candidateScore;
+            candidate.sequenceCost = sequenceCost;
+          }
+        }
+      }
     }
-    else if (candidateScore < secondScore)
+
+    const std::size_t finalizedTargetIndex =
+      targetStart + minimumTargetSpan - 1;
+    const CandidateScore& finalized =
+      candidates[finalizedTargetIndex % candidates.size()];
+    if (finalized.targetIndex == finalizedTargetIndex)
     {
-      secondScore = candidateScore;
+      if (finalized.score < bestScore)
+      {
+        secondScore = bestScore;
+        bestScore = finalized.score;
+        bestSequenceCost = finalized.sequenceCost;
+        bestTargetIndex = finalizedTargetIndex;
+      }
+      else if (finalized.score < secondScore)
+      {
+        secondScore = finalized.score;
+      }
     }
   }
 
-  if (bestTargetIndex == mModel.targetNotes.size() ||
+  if (bestTargetIndex == targetCount ||
       bestSequenceCost > kGlobalSearchMaximumCost ||
       secondScore - bestScore < kGlobalSearchMinimumMargin)
     return false;
 
-  targetIndex = bestTargetIndex + windowSize - 1;
+  targetIndex = bestTargetIndex;
   cost = bestSequenceCost;
   return true;
 }

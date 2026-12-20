@@ -503,4 +503,87 @@ int main()
     sequentialEvent, trajectoryHand, trajectorySplitPoint, hasTrajectory));
   assert(sequentialMatcher.CandidateCursor() == 64);
   assert(sequentialMatcher.TargetCursor() == 64);
+
+  NeuralSequenceModel elasticGlobalModel;
+  const std::uint8_t elasticAnchorPhrase[] = {
+    80, 119, 85, 114, 90, 110, 82, 105};
+  for (std::size_t index = 0; index < 100; ++index)
+  {
+    const std::uint8_t pitch = index < 50
+      ? static_cast<std::uint8_t>(40 + index % 30)
+      : index < 58
+        ? elasticAnchorPhrase[index - 50]
+        : static_cast<std::uint8_t>(
+            80 + (index * 17 + index / 5 * 3 + 7) % 40);
+    elasticGlobalModel.targetNotes.push_back({
+      static_cast<std::uint64_t>(index * 100), 0, 0, pitch, 80,
+      index < 65 ? TrainingHand::Left : TrainingHand::Right});
+  }
+  std::vector<std::uint8_t> elasticGlobalModelBytes;
+  assert(SerializeNeuralSequenceModel(
+    elasticGlobalModel, elasticGlobalModelBytes));
+  NeuralSequenceMatcher elasticGlobalMatcher;
+  std::string elasticGlobalError;
+  assert(elasticGlobalMatcher.LoadModel(
+    elasticGlobalModelBytes.data(), elasticGlobalModelBytes.size(),
+    elasticGlobalError));
+  elasticGlobalMatcher.SetGlobalSearchEnabled(true);
+  elasticGlobalMatcher.SetResyncMilliseconds(3600000.0);
+
+  const auto matchElasticEvent = [&](
+      std::uint8_t pitch, std::uint64_t sampleTime) {
+    MidiTrainingEvent event;
+    event.type = MidiTrainingEventType::NoteOn;
+    event.sampleRate = 1000.0;
+    event.sampleTime = sampleTime;
+    event.channel = 0;
+    event.data1 = pitch;
+    event.data2 = 80;
+    elasticGlobalMatcher.ObserveEvent(event);
+    return elasticGlobalMatcher.Match(
+      event, trajectoryHand, trajectorySplitPoint, hasTrajectory);
+  };
+  assert(!matchElasticEvent(20, 0));
+  assert(!matchElasticEvent(21, 100));
+  assert(!matchElasticEvent(22, 200));
+
+  const auto liveTimeForTarget = [](std::size_t targetIndex) {
+    return static_cast<std::uint64_t>(1000 + (targetIndex - 50) * 125);
+  };
+  std::size_t classifiedInRecoveryWindow = 0;
+  for (std::size_t targetIndex = 50; targetIndex <= 57; ++targetIndex)
+  {
+    if (targetIndex == 52 || targetIndex == 55)
+      continue;
+    std::uint8_t pitch = elasticGlobalModel.targetNotes[targetIndex].pitch;
+    if (targetIndex == 53)
+      ++pitch;
+    if (matchElasticEvent(pitch, liveTimeForTarget(targetIndex)))
+      ++classifiedInRecoveryWindow;
+    if (targetIndex == 51 || targetIndex == 54)
+    {
+      const std::uint64_t insertionTime =
+        liveTimeForTarget(targetIndex) + 62;
+      if (matchElasticEvent(
+          static_cast<std::uint8_t>(20 + targetIndex % 10), insertionTime))
+        ++classifiedInRecoveryWindow;
+    }
+  }
+  assert(elasticGlobalMatcher.TargetCursor() >= 58);
+
+  for (std::size_t targetIndex = 58; targetIndex <= 80; ++targetIndex)
+  {
+    const bool classified = matchElasticEvent(
+      elasticGlobalModel.targetNotes[targetIndex].pitch,
+      liveTimeForTarget(targetIndex));
+    if (classified)
+      ++classifiedInRecoveryWindow;
+    if (targetIndex == 80)
+    {
+      assert(classified);
+      assert(trajectoryHand == TrainingHand::Right);
+    }
+  }
+  assert(classifiedInRecoveryWindow >= 20);
+  assert(elasticGlobalMatcher.TargetCursor() >= 81);
 }
