@@ -1,3 +1,4 @@
+
 name: Publish Emscripten app
 
 on:
@@ -34,6 +35,13 @@ jobs:
           path: iPlug2
           submodules: recursive
 
+      - name: Install iPlug2 dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd iPlug2/Dependencies
+          bash download-iplug-sdks.sh
+
       - name: Configure GitHub Pages
         id: pages
         uses: actions/configure-pages@v5
@@ -45,15 +53,25 @@ jobs:
           SITE_ORIGIN: ${{ steps.pages.outputs.base_path }}/enscripten/
         run: |
           set -euo pipefail
+
           git clone --depth 1 https://github.com/emscripten-core/emsdk.git "$RUNNER_TEMP/emsdk"
           "$RUNNER_TEMP/emsdk/emsdk" install 7.0.5
           "$RUNNER_TEMP/emsdk/emsdk" activate 7.0.5
           source "$RUNNER_TEMP/emsdk/emsdk_env.sh"
+
           bash ./scripts/makedist-web.sh off "$SITE_ORIGIN"
 
           rm -rf docs/enscripten
           mkdir -p docs/enscripten
           cp -a build-web/. docs/enscripten/
+
+      - name: Verify iPlug2 web dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -f iPlug2/common-web.mk
+          test -d iPlug2/Dependencies/IPlug/WAM_SDK/wamsdk
+          test -d iPlug2/Dependencies/IPlug/WAM_AWP
 
       - name: Upload GitHub Pages artifact
         uses: actions/upload-pages-artifact@v3
