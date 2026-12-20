@@ -156,6 +156,8 @@ cd $PROJECT_ROOT/build-web
 # copy in the template HTML - comment this out if you have customised the HTML
 cp $IPLUG2_ROOT/IPlug/WEB/Template/index.html index.html
 sed -i.bak s/NAME_PLACEHOLDER/$PROJECT_NAME/g index.html
+sed -i.bak '/<meta charset="utf-8">/a\
+    <meta name="viewport" content="width=device-width, initial-scale=1">' index.html
 
 if [ $FOUND_FONTS -eq "0" ]; then sed -i.bak s/'<script async src="fonts.js"><\/script>'/'<!--<script async src="fonts.js"><\/script>-->'/g index.html; fi
 if [ $FOUND_SVGS -eq "0" ]; then sed -i.bak s/'<script async src="svgs.js"><\/script>'/'<!--<script async src="svgs.js"><\/script>-->'/g index.html; fi

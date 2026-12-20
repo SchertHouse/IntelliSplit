@@ -4,7 +4,7 @@
   <meta charset="UTF-8" />
   <meta name="viewport" content="width=device-width, initial-scale=1" />
   <meta name="theme-color" content="#181d22" />
-  <meta name="description" content="IntelliSplit separa le mani su due canali MIDI con gli algoritmi Dynamic, Smooth Dynamic e Neural, addestrabile sul tuo brano." />
+  <meta name="description" content="IntelliSplit separa le mani su due canali MIDI con Dynamic, Smooth Dynamic e Neural, che mantiene il routing nei casi incerti interpolando il confine LEFT/RIGHT." />
   <title>IntelliSplit</title>
   <style>
     :root {
@@ -1198,7 +1198,7 @@
       <section class="hero" aria-labelledby="hero-title">
         <div class="hero-copy">
           <h1 id="hero-title" data-i18n="hero.title">Una tastiera.<br />Due mani.<br /><span>Due canali MIDI.</span></h1>
-          <p data-i18n="hero.description">IntelliSplit separa le mani su due canali MIDI usando tre algoritmi: <button class="algorithm-link" type="button" aria-haspopup="dialog" aria-controls="algorithm-dialog-dynamic">Dynamic</button>, <button class="algorithm-link" type="button" aria-haspopup="dialog" aria-controls="algorithm-dialog-smooth">Smooth Dynamic</button> e <button class="algorithm-link" type="button" aria-haspopup="dialog" aria-controls="algorithm-dialog-neural">Neural</button>. Neural apprende la sequenza del brano e, se non trova una corrispondenza affidabile entro la latenza impostata, passa automaticamente alla modalità di riserva Smooth Dynamic.</p>
+          <p data-i18n="hero.description">IntelliSplit separa le mani su due canali MIDI usando tre algoritmi: <button class="algorithm-link" type="button" aria-haspopup="dialog" aria-controls="algorithm-dialog-dynamic">Dynamic</button>, <button class="algorithm-link" type="button" aria-haspopup="dialog" aria-controls="algorithm-dialog-smooth">Smooth Dynamic</button> e <button class="algorithm-link" type="button" aria-haspopup="dialog" aria-controls="algorithm-dialog-neural">Neural</button>. Neural apprende il brano e, nei casi incerti, continua a separare le note con un cursore interpolato dai riferimenti LEFT/RIGHT.</p>
           <div class="actions">
             <a class="button" href="#download">
               <span data-i18n="hero.download">Scarica IntelliSplit</span>
@@ -1327,8 +1327,8 @@
           </article>
           <article class="feature-card">
             <span class="feature-icon" aria-hidden="true">⌁</span>
-            <h3 data-i18n="feature.latency.title">Latenza e modalità di riserva</h3>
-            <p data-i18n="feature.latency.description">Regola l’attesa Neural da 0 a 100 ms. Le classificazioni affidabili aggiornano subito il cursore; se manca una decisione in tempo, subentra Smooth Dynamic.</p>
+            <h3 data-i18n="feature.latency.title">Latenza e interpolazione</h3>
+            <p data-i18n="feature.latency.description">Imposta l’attesa Neural da 0 a 100 ms. Se il matching è incerto o scade il tempo, Neural continua a instradare le note con un cursore interpolato dai riferimenti LEFT/RIGHT, senza passare a Smooth Dynamic.</p>
           </article>
         </div>
       </section>
@@ -1434,10 +1434,10 @@
             <li data-i18n="dialog.neural.point2">Il matcher confronta finestre di note, dando priorità alle altezze e adattando il confronto ritmico a rallentamenti o accelerazioni graduali. Durata e velocità aiutano a risolvere i casi ambigui.</li>
             <li data-i18n="dialog.neural.point3">Segue prima una finestra locale; dopo tre eventi non allineati, se GLOBAL è attivo, cerca un riallineamento usando una finestra di otto note, privilegiando la zona attesa senza escludere una corrispondenza migliore altrove.</li>
             <li data-i18n="dialog.neural.point4">Le Note On e Note Off attendono il tempo impostato da 0 a 100 ms per consentire il completamento dell'inferenza.</li>
-            <li data-i18n="dialog.neural.point5">Una classificazione affidabile aggiorna subito, senza frizione, il cursore al confine LEFT/RIGHT ricavato dai riferimenti riconosciuti. Durante l'incertezza, il cursore interpola verso il confine stimato e RESIST. ne limita lo spostamento.</li>
-            <li data-i18n="dialog.neural.point6">Il LED accanto a LATENCY lampeggia per circa 1,5 secondi: in giallo quando il matching è incerto, in rosso quando l'inferenza supera la latenza. In entrambi i casi le note vengono assegnate usando il cursore interpolato.</li>
+            <li data-i18n="dialog.neural.point5">Una classificazione affidabile aggiorna subito, senza frizione, il cursore al confine LEFT/RIGHT ricavato dai riferimenti riconosciuti. Se il matching è incerto o l'inferenza scade, il target è il punto medio tra le note LEFT e RIGHT più vicine nella traiettoria FULL, cercate fino a 16 posizioni prima e dopo; se manca un riferimento futuro si usa quello precedente. Se da questa finestra non si ricavano entrambi i riferimenti, il target deriva dagli ultimi pitch classificati LEFT/RIGHT: il loro punto medio se sono presenti entrambi, oppure mezzo semitono oltre l'ultimo riferimento se ne è noto uno solo. RESIST. riduce il passo massimo da illimitato (0%) fino a 0,05 semitoni; Min/Max vincola la posizione del cursore.</li>
+            <li data-i18n="dialog.neural.point6">Il LED accanto a LATENCY lampeggia per circa 1,5 secondi: in giallo quando il matching è incerto, in rosso quando l'inferenza supera la latenza. In entrambi i casi la nota viene assegnata usando il cursore interpolato: sotto il confine è LEFT, sul confine o sopra è RIGHT.</li>
           </ul>
-          <p data-i18n="dialog.neural.conclusion">Se il matching è incerto o scade la latenza, Neural continua a instradare le note con il cursore interpolato: riusa l'ultima traiettoria disponibile oppure gli ultimi riferimenti LEFT/RIGHT riconosciuti, entro i limiti Min/Max.</p>
+          <p data-i18n="dialog.neural.conclusion">Neural non passa a Dynamic o Smooth Dynamic: in caso di incertezza o timeout continua a instradare le note con il cursore interpolato, aggiornato verso la traiettoria stimata o gli ultimi riferimenti LEFT/RIGHT classificati e vincolato a Min/Max.</p>
         </div>
       </dialog>
 
@@ -1476,7 +1476,7 @@
         "language.italian": "Switch to Italian",
         "language.english": "Switch to English",
         "hero.title": "One keyboard.<br />Two hands.<br /><span>Two MIDI channels.</span>",
-        "hero.description": "IntelliSplit separates the hands across two MIDI channels using three algorithms: <button class=\"algorithm-link\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"algorithm-dialog-dynamic\">Dynamic</button>, <button class=\"algorithm-link\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"algorithm-dialog-smooth\">Smooth Dynamic</button> and <button class=\"algorithm-link\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"algorithm-dialog-neural\">Neural</button>. Neural learns a song's sequence and automatically falls back to Smooth Dynamic if it cannot find a reliable match within the configured latency.",
+        "hero.description": "IntelliSplit separates the hands across two MIDI channels using three algorithms: <button class=\"algorithm-link\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"algorithm-dialog-dynamic\">Dynamic</button>, <button class=\"algorithm-link\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"algorithm-dialog-smooth\">Smooth Dynamic</button> and <button class=\"algorithm-link\" type=\"button\" aria-haspopup=\"dialog\" aria-controls=\"algorithm-dialog-neural\">Neural</button>. Neural learns the song and, when matching is uncertain, keeps splitting notes with a cursor interpolated from the LEFT/RIGHT references.",
         "hero.download": "Download IntelliSplit",
         "hero.online": "Try the online version",
         "hero.onlineNote": "The Neural algorithm is not available in the online version.",
@@ -1502,8 +1502,8 @@
         "feature.training.description": "Record RIGHT with only your right hand, LEFT with only your left, and FULL by playing the entire song with both hands. Then train the model to follow the learned sequence and realign after ambiguous notes.",
         "feature.strategies.title": "Three strategies, two channels",
         "feature.strategies.description": "Choose Dynamic, Smooth Dynamic or Neural. The left and right hands remain routed to separate MIDI channels.",
-        "feature.latency.title": "Latency and fallback",
-        "feature.latency.description": "Set the Neural wait time from 0 to 100 ms. Reliable classifications update the cursor immediately; if a decision is not ready in time, Smooth Dynamic takes over.",
+        "feature.latency.title": "Latency and interpolation",
+        "feature.latency.description": "Set the Neural wait time from 0 to 100 ms. If matching is uncertain or times out, Neural keeps routing notes with a cursor interpolated from the LEFT/RIGHT references instead of switching to Smooth Dynamic.",
         "download.section": "Downloads",
         "download.eyebrow": "Ready for your setup",
         "download.title": "Bring IntelliSplit to your studio.",
@@ -1539,9 +1539,9 @@
         "dialog.neural.point2": "The matcher compares note windows, prioritizing pitch while adapting rhythmic comparisons to gradual slowdowns or accelerations. Duration and velocity help resolve ambiguous cases.",
         "dialog.neural.point3": "It first follows a local window. After three unaligned events, if GLOBAL is enabled, it searches for a realignment using an eight-note window, favoring the expected area without ruling out a better match elsewhere.",
         "dialog.neural.point4": "Note On and Note Off events wait for the configured 0 to 100 ms to allow inference to complete.",
-        "dialog.neural.point5": "A reliable classification immediately updates the cursor to the LEFT/RIGHT boundary derived from recognized references, without friction. During uncertainty, the cursor interpolates toward the estimated boundary and RESIST. limits its movement.",
-        "dialog.neural.point6": "The LED next to LATENCY flashes for about 1.5 seconds: yellow when the match is uncertain, and red when inference exceeds the latency. In both cases, notes are assigned using the interpolated cursor.",
-        "dialog.neural.conclusion": "If the match is uncertain or latency expires, Neural continues routing notes with the interpolated cursor: it reuses the latest available trajectory or the latest recognized LEFT/RIGHT references, within the Min/Max limits.",
+        "dialog.neural.point5": "A reliable classification immediately updates the cursor to the LEFT/RIGHT boundary derived from recognized references, without friction. If matching is uncertain or inference times out, the target is the midpoint between the nearest LEFT and RIGHT notes in the FULL trajectory, searched up to 16 positions before and after; when a future reference is missing, its previous reference is used. If this window does not provide both references, the target comes from the latest classified LEFT/RIGHT pitches: their midpoint when both are known, or half a semitone beyond the single known reference. RESIST. reduces the maximum step from unrestricted (0%) down to 0.05 semitones; Min/Max constrain the cursor position.",
+        "dialog.neural.point6": "The LED next to LATENCY flashes for about 1.5 seconds: yellow when matching is uncertain, and red when inference exceeds the latency. In either case, notes use the interpolated cursor: below it is LEFT; at or above it is RIGHT.",
+        "dialog.neural.conclusion": "Neural does not switch to Dynamic or Smooth Dynamic: when matching is uncertain or times out, it keeps routing notes with the interpolated cursor, moving toward the estimated trajectory or the latest classified LEFT/RIGHT references and staying within Min/Max.",
         "image.dialog": "Enlarged IntelliSplit interface",
         "image.close": "Close image",
         "image.alt": "IntelliSplit interface with split controls and activity chart"
@@ -1592,8 +1592,8 @@
       document.querySelector('meta[name="description"]').setAttribute(
         "content",
         language === "it"
-          ? "IntelliSplit separa le mani su due canali MIDI con gli algoritmi Dynamic, Smooth Dynamic e Neural, addestrabile sul tuo brano."
-          : "IntelliSplit splits the hands across two MIDI channels using the Dynamic, Smooth Dynamic and Neural algorithms, trainable on your song."
+          ? "IntelliSplit separa le mani su due canali MIDI con Dynamic, Smooth Dynamic e Neural, che mantiene il routing nei casi incerti interpolando il confine LEFT/RIGHT."
+          : "IntelliSplit splits the hands across two MIDI channels using Dynamic, Smooth Dynamic and Neural, which keeps routing uncertain notes by interpolating the LEFT/RIGHT boundary."
       );
       document.querySelectorAll(".language-button").forEach((button) => {
         button.setAttribute("aria-pressed", String(button.dataset.language === language));
