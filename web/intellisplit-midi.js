@@ -3,6 +3,7 @@
   const outputSelect = document.getElementById("midiOutSelect");
   let midiAccessPromise;
   let midiAccess;
+  let attachedMidiInput;
 
   function showUnavailable(select, label, error) {
     const option = new Option(
@@ -42,7 +43,10 @@
 
     const wam = window.IntelliSplit_WAM;
     populateSelect(inputSelect, midiAccess.inputs, "MIDI input", (port) => {
-      if (wam && port) wam.midiIn = port;
+      if (wam && port && attachedMidiInput !== port) {
+        wam.midiIn = port;
+        attachedMidiInput = port;
+      }
     });
     populateSelect(outputSelect, midiAccess.outputs, "MIDI output", (port) => {
       if (wam) wam.midiOut = port;
