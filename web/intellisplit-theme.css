@@ -182,6 +182,12 @@ body {
   background: var(--panel-raised);
 }
 
+#buttons .language-button[aria-pressed="true"]:hover,
+#footerControls .language-button[aria-pressed="true"]:hover {
+  background: var(--amber-bright);
+  color: #211a13;
+}
+
 #buttons button:disabled {
   cursor: not-allowed;
   opacity: 0.55;
