@@ -4,6 +4,7 @@
 
 #include <cstddef>
 #include <cstdint>
+#include <memory>
 #include <string>
 #include <vector>
 
@@ -12,6 +13,12 @@ namespace intellisplit
 class NeuralSequenceMatcher
 {
 public:
+  NeuralSequenceMatcher();
+  ~NeuralSequenceMatcher();
+
+  NeuralSequenceMatcher(const NeuralSequenceMatcher&) = delete;
+  NeuralSequenceMatcher& operator=(const NeuralSequenceMatcher&) = delete;
+
   bool LoadModel(const std::uint8_t* bytes, std::size_t size, std::string& error);
   void Clear() noexcept;
   void Reset(double sampleRate) noexcept;
@@ -29,6 +36,15 @@ public:
     bool& hasTrajectory) noexcept;
 
 private:
+  explicit NeuralSequenceMatcher(bool enableSoloHandDetection);
+
+  enum class SoloHandMode : std::uint8_t
+  {
+    Undetermined,
+    Left,
+    Right
+  };
+
   struct LiveNote
   {
     std::uint64_t sampleTime = 0;
@@ -56,11 +72,19 @@ private:
     const std::vector<LiveNote>& notes,
     std::size_t& targetIndex,
     double& cost) const noexcept;
+  bool MatchPrimary(
+    const MidiTrainingEvent& event,
+    TrainingHand& hand,
+    float& trajectorySplitPoint,
+    bool& hasTrajectory) noexcept;
   bool EstimateTrajectorySplitPoint(
     std::size_t targetIndex,
     float& splitPoint) const noexcept;
 
+  bool mEnableSoloHandDetection = true;
   NeuralSequenceModel mModel;
+  std::unique_ptr<NeuralSequenceMatcher> mLeftHandMatcher;
+  std::unique_ptr<NeuralSequenceMatcher> mRightHandMatcher;
   std::vector<LiveNote> mGlobalSearchNotes;
   std::vector<AlignmentState> mAlignmentStates;
   std::size_t mLiveEventCount = 0;
@@ -71,6 +95,12 @@ private:
   std::size_t mTargetCursor = 0;
   std::size_t mCandidateCursor = 0;
   std::size_t mUnreliableCount = 0;
+  SoloHandMode mSoloHandMode = SoloHandMode::Undetermined;
+  std::size_t mSoloEvidenceCount = 0;
+  std::size_t mSoloFullCursorStart = 0;
+  std::size_t mSoloLeftCursorStart = 0;
+  std::size_t mSoloRightCursorStart = 0;
+  bool mSoloDetectionClosed = false;
   bool mHasTrackedTargetPosition = false;
   double mSampleRate = 48000.0;
 };

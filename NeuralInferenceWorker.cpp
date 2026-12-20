@@ -36,6 +36,15 @@ constexpr double kGlobalSearchMaximumCost = 0.75;
 constexpr double kGlobalSearchMinimumMargin = 0.1;
 constexpr double kGlobalSearchPositionPenaltyPerNote = 0.03;
 constexpr double kGlobalSearchMaximumPositionPenalty = 0.3;
+constexpr std::size_t kSoloDetectionWindowSize = 8;
+constexpr std::size_t kSoloMinimumHandCursorAdvance = 8;
+constexpr std::size_t kSoloMaximumFullCursorAdvance = 2;
+constexpr std::size_t kSoloMaximumOtherHandCursorAdvance = 2;
+constexpr double kSoloMaximumFullProgress = 0.01;
+constexpr double kSoloMinimumHandProgress = 0.08;
+constexpr double kSoloMaximumOtherHandProgress = 0.02;
+constexpr std::size_t kSoloDetectionStopMinimumCursor = 32;
+constexpr double kSoloDetectionStopProgress = 0.05;
 constexpr std::size_t kTrajectoryLookAheadNotes = 16;
 constexpr double kMatcherChordToleranceMilliseconds = 15.0;
 std::atomic<std::uint32_t> gProgressLogInstance{0};
@@ -108,6 +117,15 @@ void AddTimingObservation(
 }
 }
 
+NeuralSequenceMatcher::NeuralSequenceMatcher() = default;
+
+NeuralSequenceMatcher::NeuralSequenceMatcher(bool enableSoloHandDetection)
+  : mEnableSoloHandDetection(enableSoloHandDetection)
+{
+}
+
+NeuralSequenceMatcher::~NeuralSequenceMatcher() = default;
+
 bool NeuralSequenceMatcher::LoadModel(
   const std::uint8_t* bytes,
   std::size_t size,
@@ -122,7 +140,35 @@ bool NeuralSequenceMatcher::LoadModel(
     return false;
   }
   mModel = std::move(model);
+  mLeftHandMatcher.reset();
+  mRightHandMatcher.reset();
   Reset(mSampleRate);
+  if (mEnableSoloHandDetection)
+  {
+    NeuralSequenceModel leftModel;
+    NeuralSequenceModel rightModel;
+    for (const NeuralSequenceNote& note : mModel.targetNotes)
+    {
+      if (note.hand == TrainingHand::Left)
+        leftModel.targetNotes.push_back(note);
+      else
+        rightModel.targetNotes.push_back(note);
+    }
+
+    const auto makeHandMatcher = [this](NeuralSequenceModel handModel) {
+      if (handModel.targetNotes.empty())
+        return std::unique_ptr<NeuralSequenceMatcher>{};
+      auto matcher = std::unique_ptr<NeuralSequenceMatcher>(
+        new NeuralSequenceMatcher(false));
+      matcher->mModel = std::move(handModel);
+      matcher->SetResyncMilliseconds(mResyncMilliseconds);
+      matcher->SetGlobalSearchEnabled(mGlobalSearchEnabled);
+      matcher->Reset(mSampleRate);
+      return matcher;
+    };
+    mLeftHandMatcher = makeHandMatcher(std::move(leftModel));
+    mRightHandMatcher = makeHandMatcher(std::move(rightModel));
+  }
   error.clear();
   return true;
 }
@@ -137,7 +183,17 @@ void NeuralSequenceMatcher::Clear() noexcept
   mHasLastEventSampleTime = false;
   mTargetCursor = 0;
   mCandidateCursor = 0;
+  mSoloHandMode = SoloHandMode::Undetermined;
+  mSoloEvidenceCount = 0;
+  mSoloFullCursorStart = 0;
+  mSoloLeftCursorStart = 0;
+  mSoloRightCursorStart = 0;
+  mSoloDetectionClosed = false;
   mHasTrackedTargetPosition = false;
+  if (mLeftHandMatcher)
+    mLeftHandMatcher->Clear();
+  if (mRightHandMatcher)
+    mRightHandMatcher->Clear();
 }
 
 void NeuralSequenceMatcher::Reset(double sampleRate) noexcept
@@ -151,17 +207,35 @@ void NeuralSequenceMatcher::Reset(double sampleRate) noexcept
   mTargetCursor = 0;
   mCandidateCursor = 0;
   mUnreliableCount = 0;
+  mSoloHandMode = SoloHandMode::Undetermined;
+  mSoloEvidenceCount = 0;
+  mSoloFullCursorStart = 0;
+  mSoloLeftCursorStart = 0;
+  mSoloRightCursorStart = 0;
+  mSoloDetectionClosed = false;
   mHasTrackedTargetPosition = false;
+  if (mLeftHandMatcher)
+    mLeftHandMatcher->Reset(mSampleRate);
+  if (mRightHandMatcher)
+    mRightHandMatcher->Reset(mSampleRate);
 }
 
 void NeuralSequenceMatcher::SetResyncMilliseconds(double milliseconds) noexcept
 {
   mResyncMilliseconds = milliseconds >= 0.0 ? milliseconds : 0.0;
+  if (mLeftHandMatcher)
+    mLeftHandMatcher->SetResyncMilliseconds(mResyncMilliseconds);
+  if (mRightHandMatcher)
+    mRightHandMatcher->SetResyncMilliseconds(mResyncMilliseconds);
 }
 
 void NeuralSequenceMatcher::SetGlobalSearchEnabled(bool enabled) noexcept
 {
   mGlobalSearchEnabled = enabled;
+  if (mLeftHandMatcher)
+    mLeftHandMatcher->SetGlobalSearchEnabled(enabled);
+  if (mRightHandMatcher)
+    mRightHandMatcher->SetGlobalSearchEnabled(enabled);
 }
 
 void NeuralSequenceMatcher::ObserveEvent(const MidiTrainingEvent& event) noexcept
@@ -174,16 +248,14 @@ void NeuralSequenceMatcher::ObserveEvent(const MidiTrainingEvent& event) noexcep
       event.sampleTime >= mLastEventSampleTime &&
       event.sampleTime - mLastEventSampleTime >= resyncSilenceSamples)
   {
-    mGlobalSearchNotes.clear();
-    mAlignmentStates = {AlignmentState{}};
-    mLiveEventCount = 0;
-    mTargetCursor = 0;
-    mCandidateCursor = 0;
-    mUnreliableCount = 0;
-    mHasTrackedTargetPosition = false;
+    Reset(mSampleRate);
   }
   mLastEventSampleTime = event.sampleTime;
   mHasLastEventSampleTime = true;
+  if (mLeftHandMatcher)
+    mLeftHandMatcher->ObserveEvent(event);
+  if (mRightHandMatcher)
+    mRightHandMatcher->ObserveEvent(event);
 }
 
 bool NeuralSequenceMatcher::IsReady() const noexcept
@@ -530,6 +602,105 @@ bool NeuralSequenceMatcher::FindGlobalMatch(
 }
 
 bool NeuralSequenceMatcher::Match(
+  const MidiTrainingEvent& event,
+  TrainingHand& hand,
+  float& trajectorySplitPoint,
+  bool& hasTrajectory) noexcept
+{
+  const bool classified =
+    MatchPrimary(event, hand, trajectorySplitPoint, hasTrajectory);
+  if (mSoloHandMode != SoloHandMode::Undetermined)
+  {
+    hand = mSoloHandMode == SoloHandMode::Left
+      ? TrainingHand::Left : TrainingHand::Right;
+    return true;
+  }
+  if (!mLeftHandMatcher || !mRightHandMatcher || mSoloDetectionClosed ||
+      event.type != MidiTrainingEventType::NoteOn)
+    return classified;
+
+  TrainingHand ignoredHand = TrainingHand::Right;
+  float ignoredSplitPoint = 0.0f;
+  bool ignoredTrajectory = false;
+  const std::size_t leftCursorBefore = mLeftHandMatcher->mTargetCursor;
+  const std::size_t rightCursorBefore = mRightHandMatcher->mTargetCursor;
+  mLeftHandMatcher->MatchPrimary(
+    event, ignoredHand, ignoredSplitPoint, ignoredTrajectory);
+  mRightHandMatcher->MatchPrimary(
+    event, ignoredHand, ignoredSplitPoint, ignoredTrajectory);
+  const bool leftAdvanced = mLeftHandMatcher->mTargetCursor > leftCursorBefore;
+  const bool rightAdvanced = mRightHandMatcher->mTargetCursor > rightCursorBefore;
+
+  if (mSoloHandMode == SoloHandMode::Undetermined)
+  {
+    ++mSoloEvidenceCount;
+    if (mSoloEvidenceCount >= kSoloDetectionWindowSize)
+    {
+      const std::size_t fullAdvance =
+        mTargetCursor >= mSoloFullCursorStart
+          ? mTargetCursor - mSoloFullCursorStart : 0;
+      const std::size_t leftAdvance =
+        mLeftHandMatcher->mTargetCursor >= mSoloLeftCursorStart
+          ? mLeftHandMatcher->mTargetCursor - mSoloLeftCursorStart : 0;
+      const std::size_t rightAdvance =
+        mRightHandMatcher->mTargetCursor >= mSoloRightCursorStart
+          ? mRightHandMatcher->mTargetCursor - mSoloRightCursorStart : 0;
+      const double fullProgress =
+        static_cast<double>(mTargetCursor) /
+        static_cast<double>(mModel.targetNotes.size());
+      const double leftProgress =
+        static_cast<double>(mLeftHandMatcher->mTargetCursor) /
+        static_cast<double>(mLeftHandMatcher->mModel.targetNotes.size());
+      const double rightProgress =
+        static_cast<double>(mRightHandMatcher->mTargetCursor) /
+        static_cast<double>(mRightHandMatcher->mModel.targetNotes.size());
+
+      if (fullAdvance <= kSoloMaximumFullCursorAdvance &&
+          leftAdvance >= kSoloMinimumHandCursorAdvance &&
+          rightAdvance <= kSoloMaximumOtherHandCursorAdvance &&
+          fullProgress <= kSoloMaximumFullProgress &&
+          leftProgress >= kSoloMinimumHandProgress &&
+          rightProgress <= kSoloMaximumOtherHandProgress)
+        mSoloHandMode = SoloHandMode::Left;
+      else if (fullAdvance <= kSoloMaximumFullCursorAdvance &&
+          rightAdvance >= kSoloMinimumHandCursorAdvance &&
+          leftAdvance <= kSoloMaximumOtherHandCursorAdvance &&
+          fullProgress <= kSoloMaximumFullProgress &&
+          rightProgress >= kSoloMinimumHandProgress &&
+          leftProgress <= kSoloMaximumOtherHandProgress)
+        mSoloHandMode = SoloHandMode::Right;
+
+      if (mSoloHandMode == SoloHandMode::Undetermined)
+      {
+        mSoloEvidenceCount = 0;
+        mSoloFullCursorStart = mTargetCursor;
+        mSoloLeftCursorStart = mLeftHandMatcher->mTargetCursor;
+        mSoloRightCursorStart = mRightHandMatcher->mTargetCursor;
+      }
+    }
+  }
+
+  if (mSoloHandMode != SoloHandMode::Undetermined)
+  {
+    hand = mSoloHandMode == SoloHandMode::Left
+      ? TrainingHand::Left : TrainingHand::Right;
+    return true;
+  }
+  if (leftAdvanced != rightAdvanced)
+  {
+    hand = leftAdvanced ? TrainingHand::Left : TrainingHand::Right;
+    return true;
+  }
+  const std::size_t soloDetectionLimit = std::max(
+    kSoloDetectionStopMinimumCursor,
+    static_cast<std::size_t>(
+      std::ceil(mModel.targetNotes.size() * kSoloDetectionStopProgress)));
+  if (mTargetCursor >= soloDetectionLimit)
+    mSoloDetectionClosed = true;
+  return classified;
+}
+
+bool NeuralSequenceMatcher::MatchPrimary(
   const MidiTrainingEvent& event,
   TrainingHand& hand,
   float& trajectorySplitPoint,

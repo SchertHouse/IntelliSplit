@@ -406,6 +406,66 @@ void CheckTrainingCombinationMatrix(
       aggregate.cursor, aggregate.targetNotes);
   }
 }
+
+void CheckSingleHandPlayback(
+    const std::filesystem::path& fixtureDirectory)
+{
+  using namespace intellisplit;
+  std::vector<FixtureEvent> left;
+  std::vector<FixtureEvent> right;
+  std::vector<FixtureEvent> full;
+  assert(ReadMidiFixture(fixtureDirectory / "Chorinho_LEFT_1.mid", left));
+  assert(ReadMidiFixture(fixtureDirectory / "Chorinho_RIGHT_1.mid", right));
+  assert(ReadMidiFixture(fixtureDirectory / "Chorinho_FULL_1.mid", full));
+
+  std::vector<std::uint8_t> modelBytes;
+  assert(TrainFromFixtures(left, right, full, modelBytes));
+
+  std::vector<TrainingHand> expectedHands(CountNoteOns(left), TrainingHand::Left);
+  std::array<FixtureMatchMetrics, 2> metricsBySearch{};
+  for (const bool globalSearchEnabled : {false, true})
+  {
+    NeuralSequenceMatcher matcher;
+    std::string error;
+    assert(matcher.LoadModel(modelBytes.data(), modelBytes.size(), error));
+    matcher.SetGlobalSearchEnabled(globalSearchEnabled);
+    matcher.SetResyncMilliseconds(3600000.0);
+    const FixtureMatchMetrics metrics = MatchFixture(matcher, left, expectedHands);
+    std::fprintf(stderr,
+      "LEFT_1 trained LEFT_1 RIGHT_1 FULL_1 GLOBAL_%s: "
+      "classified %zu/%zu, agreement %zu/%zu\n",
+      globalSearchEnabled ? "ON" : "OFF",
+      metrics.classified, metrics.notes,
+      metrics.correct, metrics.classified);
+    assert(metrics.notes == CountNoteOns(left));
+    metricsBySearch[globalSearchEnabled ? 1u : 0u] = metrics;
+  }
+
+  for (const FixtureMatchMetrics& metrics : metricsBySearch)
+  {
+    assert(metrics.classified * 100 >= metrics.notes * 90);
+    assert(metrics.correct * 100 >= metrics.classified * 90);
+  }
+
+  expectedHands.assign(CountNoteOns(right), TrainingHand::Right);
+  for (const bool globalSearchEnabled : {false, true})
+  {
+    NeuralSequenceMatcher matcher;
+    std::string error;
+    assert(matcher.LoadModel(modelBytes.data(), modelBytes.size(), error));
+    matcher.SetGlobalSearchEnabled(globalSearchEnabled);
+    matcher.SetResyncMilliseconds(3600000.0);
+    const FixtureMatchMetrics metrics = MatchFixture(matcher, right, expectedHands);
+    std::fprintf(stderr,
+      "RIGHT_1 trained LEFT_1 RIGHT_1 FULL_1 GLOBAL_%s: "
+      "classified %zu/%zu, agreement %zu/%zu\n",
+      globalSearchEnabled ? "ON" : "OFF",
+      metrics.classified, metrics.notes,
+      metrics.correct, metrics.classified);
+    assert(metrics.classified * 100 >= metrics.notes * 60);
+    assert(metrics.correct * 100 >= metrics.classified * 95);
+  }
+}
 }
 
 int main()
@@ -413,6 +473,7 @@ int main()
   using namespace intellisplit;
   const std::filesystem::path fixtureDirectory =
     std::filesystem::path("tests") / "fixtures" / "midi";
+  CheckSingleHandPlayback(fixtureDirectory);
   std::vector<FixtureEvent> left;
   std::vector<FixtureEvent> right;
   std::vector<FixtureEvent> trainingFull;
