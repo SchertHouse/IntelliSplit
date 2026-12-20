@@ -19,6 +19,8 @@ SRC += $(PROJECT_ROOT)/NeuralInferenceWorker.cpp
 WEB_CFLAGS += -DIGRAPHICS_NANOVG -DIGRAPHICS_GLES2
 
 WAM_LDFLAGS += -O3 -s EXPORT_NAME="'ModuleFactory'" -s ASSERTIONS=0
+# IPlug2's WAM binary-message bridge reads Module.HEAP8.
+WAM_LDFLAGS += -s EXPORTED_RUNTIME_METHODS="['cwrap', 'setValue', 'UTF8ToString', 'HEAPF32', 'HEAP8']"
 
 WEB_LDFLAGS += -O3 -s ASSERTIONS=0
 
