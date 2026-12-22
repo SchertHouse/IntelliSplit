@@ -247,14 +247,14 @@ async function main() {
   italianButton.listeners.click();
   assert.equal(document.documentElement.lang, "it");
   assert.equal(startButton.textContent, "Avvia Web Audio");
-  assert.equal(welcomeMessageText.textContent, "Per avviare il plugin, premi «Avvia Web Audio». Sono disponibili solo gli algoritmi Dynamic e Smooth Dynamic; Neural non è disponibile.");
+  assert.equal(welcomeMessageText.textContent, "Premi «Avvia Web Audio» per iniziare. In questa versione puoi scegliere tra Dynamic e Smooth Dynamic; l’algoritmo Neural non è disponibile.");
   assert.equal(homeLink.children[1].textContent, "Pagina principale");
   assert.equal(italianButton.getAttribute("aria-pressed"), "true");
   assert.equal(window.localStorage.value, "it");
   englishButton.listeners.click();
   assert.equal(document.documentElement.lang, "en");
   assert.equal(startButton.textContent, "Start web audio!");
-  assert.equal(welcomeMessageText.textContent, "Press “Start web audio!” to launch the plugin. Only the Dynamic and Smooth Dynamic algorithms are available; Neural is not.");
+  assert.equal(welcomeMessageText.textContent, "Press “Start web audio!” to get started. This version offers Dynamic and Smooth Dynamic; the Neural algorithm is not available.");
 
   const enterFullscreen = window.toggleFullScreen();
   assert.equal(window.toggleFullScreen(), undefined);

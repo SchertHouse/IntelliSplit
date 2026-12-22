@@ -67,7 +67,7 @@ body {
   display: flex;
   align-items: center;
   justify-content: center;
-  padding: 24px;
+  padding: 24px clamp(32px, 8vw, 112px);
   pointer-events: none;
 }
 
@@ -76,10 +76,12 @@ body {
 }
 
 #welcomeMessage p {
+  max-width: 36rem;
   margin: 0;
-  color: var(--text);
-  font-size: clamp(1.25rem, 4vw, 1.5rem);
-  font-weight: 700;
+  color: var(--muted);
+  font-size: clamp(1.05rem, 1.5vw, 1.2rem);
+  font-weight: 600;
+  line-height: 1.65;
   text-align: center;
 }
 
