@@ -5,6 +5,7 @@
   const fullscreenButton = document.getElementById("fullScreenButton");
   const wamContainer = document.getElementById("wam");
   const welcomeMessage = document.getElementById("welcomeMessage");
+  const welcomeMessageText = document.getElementById("welcomeMessageText");
   const canvas = document.getElementById("canvas");
   const statusElement = document.getElementById("status");
   window.onerror = function (message, source, line, column, error) {
@@ -20,6 +21,7 @@
       languageLabel: "Lingua",
       switchItalian: "Passa all'italiano",
       switchEnglish: "Passa all'inglese",
+      welcomeMessage: "Per avviare il plugin, premi «Avvia Web Audio». Sono disponibili solo gli algoritmi Dynamic e Smooth Dynamic; Neural non è disponibile.",
       start: "Avvia Web Audio",
       stop: "Ferma Web Audio",
       fullscreen: "Schermo intero",
@@ -38,6 +40,7 @@
       languageLabel: "Language",
       switchItalian: "Switch to Italian",
       switchEnglish: "Switch to English",
+      welcomeMessage: "Press “Start web audio!” to launch the plugin. Only the Dynamic and Smooth Dynamic algorithms are available; Neural is not.",
       start: "Start web audio!",
       stop: "Stop web audio!",
       fullscreen: "Fullscreen",
@@ -613,6 +616,7 @@
     currentLanguage = language;
     const labels = translations[language];
     document.documentElement.lang = language;
+    welcomeMessageText.textContent = labels.welcomeMessage;
     startButton.textContent = audioStarted ? labels.stop : labels.start;
     fullscreenButton.textContent = labels.fullscreen;
     mainPageLabel.textContent = labels.mainPage;

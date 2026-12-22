@@ -58,6 +58,7 @@ async function main() {
   const outputSelect = new FakeSelect();
   const startButton = {textContent: "Start web audio!", disabled: false};
   const welcomeMessage = {hidden: false};
+  const welcomeMessageText = {textContent: ""};
   const progress = {};
   const buttons = {
     children: [],
@@ -121,6 +122,7 @@ async function main() {
         startWebAudioButton: startButton,
         fullScreenButton: {textContent: "Fullscreen"},
         welcomeMessage,
+        welcomeMessageText,
         buttons,
         progress
       })[id],

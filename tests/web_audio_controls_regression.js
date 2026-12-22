@@ -66,6 +66,7 @@ async function main() {
   };
   const wamElement = {hidden: true, clientWidth: 900, clientHeight: 600};
   const welcomeMessage = {hidden: false};
+  const welcomeMessageText = {textContent: ""};
   const canvas = {
     style: {width: "452px", height: "480px"},
     getRootNode: () => ({constructor: {name: "HTMLDocument"}}),
@@ -177,6 +178,7 @@ async function main() {
         fullScreenButton: fullscreenButton,
         wam: wamElement,
         welcomeMessage,
+        welcomeMessageText,
         canvas,
         buttons,
         status: statusElement
@@ -245,12 +247,14 @@ async function main() {
   italianButton.listeners.click();
   assert.equal(document.documentElement.lang, "it");
   assert.equal(startButton.textContent, "Avvia Web Audio");
+  assert.equal(welcomeMessageText.textContent, "Per avviare il plugin, premi «Avvia Web Audio». Sono disponibili solo gli algoritmi Dynamic e Smooth Dynamic; Neural non è disponibile.");
   assert.equal(homeLink.children[1].textContent, "Pagina principale");
   assert.equal(italianButton.getAttribute("aria-pressed"), "true");
   assert.equal(window.localStorage.value, "it");
   englishButton.listeners.click();
   assert.equal(document.documentElement.lang, "en");
   assert.equal(startButton.textContent, "Start web audio!");
+  assert.equal(welcomeMessageText.textContent, "Press “Start web audio!” to launch the plugin. Only the Dynamic and Smooth Dynamic algorithms are available; Neural is not.");
 
   const enterFullscreen = window.toggleFullScreen();
   assert.equal(window.toggleFullScreen(), undefined);
