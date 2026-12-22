@@ -45,6 +45,8 @@ body {
   box-sizing: border-box;
   display: grid;
   flex: 0 0 auto;
+  position: relative;
+  z-index: 2;
   width: min(940px, 100%);
   grid-template-columns: minmax(0, 1.15fr) repeat(2, minmax(150px, 1fr));
   gap: 6px;
@@ -56,6 +58,29 @@ body {
   box-shadow: 0 12px 32px rgba(0, 0, 0, 0.2);
   color: var(--muted);
   font-weight: 400;
+}
+
+#welcomeMessage {
+  position: fixed;
+  z-index: 1;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 24px;
+  pointer-events: none;
+}
+
+#welcomeMessage[hidden] {
+  display: none;
+}
+
+#welcomeMessage p {
+  margin: 0;
+  color: var(--text);
+  font-size: clamp(1.25rem, 4vw, 1.5rem);
+  font-weight: 700;
+  text-align: center;
 }
 
 #footerControls {

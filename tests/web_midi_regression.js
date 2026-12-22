@@ -57,6 +57,7 @@ async function main() {
   const inputSelect = new FakeSelect();
   const outputSelect = new FakeSelect();
   const startButton = {textContent: "Start web audio!", disabled: false};
+  const welcomeMessage = {hidden: false};
   const progress = {};
   const buttons = {
     children: [],
@@ -119,6 +120,7 @@ async function main() {
         midiOutSelect: outputSelect,
         startWebAudioButton: startButton,
         fullScreenButton: {textContent: "Fullscreen"},
+        welcomeMessage,
         buttons,
         progress
       })[id],
@@ -149,6 +151,7 @@ async function main() {
 
   window.IntelliSplit_WAM = wam;
   window.connectionsDone();
+  assert.equal(welcomeMessage.hidden, true);
   assert.equal(inputSelect.value, input.id);
   assert.equal(outputSelect.value, output.id);
   assert.equal(wam.inputAssignments, 1);

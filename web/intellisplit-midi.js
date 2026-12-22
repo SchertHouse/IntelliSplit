@@ -4,6 +4,7 @@
   const startButton = document.getElementById("startWebAudioButton");
   const fullscreenButton = document.getElementById("fullScreenButton");
   const wamContainer = document.getElementById("wam");
+  const welcomeMessage = document.getElementById("welcomeMessage");
   const canvas = document.getElementById("canvas");
   const statusElement = document.getElementById("status");
   window.onerror = function (message, source, line, column, error) {
@@ -472,6 +473,7 @@
     audioStarted = true;
     const result = originalConnectionsDone.apply(this, args);
     installResponsiveCanvas();
+    welcomeMessage.hidden = true;
     startButton.textContent = translations[currentLanguage].stop;
     startButton.disabled = false;
     return result;
@@ -527,6 +529,7 @@
     }
 
     wamContainer.hidden = true;
+    welcomeMessage.hidden = false;
     inputSelect.disabled = true;
     outputSelect.disabled = true;
     startButton.textContent = translations[currentLanguage].start;

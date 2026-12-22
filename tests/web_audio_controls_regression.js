@@ -65,6 +65,7 @@ async function main() {
     error: (...args) => runtimeErrors.push(args)
   };
   const wamElement = {hidden: true, clientWidth: 900, clientHeight: 600};
+  const welcomeMessage = {hidden: false};
   const canvas = {
     style: {width: "452px", height: "480px"},
     getRootNode: () => ({constructor: {name: "HTMLDocument"}}),
@@ -175,6 +176,7 @@ async function main() {
         startWebAudioButton: startButton,
         fullScreenButton: fullscreenButton,
         wam: wamElement,
+        welcomeMessage,
         canvas,
         buttons,
         status: statusElement
@@ -290,6 +292,7 @@ async function main() {
   assert.equal(startButton.textContent, "Stop web audio!");
   assert.equal(startButton.disabled, false);
   assert.equal(wamElement.hidden, false);
+  assert.equal(welcomeMessage.hidden, true);
   assert.equal(inputSelect.disabled, false);
   assert.equal(typeof input.onmidimessage, "function");
   italianButton.listeners.click();
@@ -384,6 +387,7 @@ async function main() {
   assert.equal(typeof window.IntelliSplit_WAM.sendMessage, "function");
   assert.doesNotThrow(() => window.IntelliSplit_WAM.sendMessage("TICK"));
   assert.equal(wamElement.hidden, true);
+  assert.equal(welcomeMessage.hidden, false);
   assert.equal(inputSelect.disabled, true);
   assert.equal(outputSelect.disabled, true);
   assert.equal(startButton.textContent, "Start web audio!");
