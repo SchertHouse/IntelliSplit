@@ -50,7 +50,7 @@ jobs:
         shell: bash
         env:
           IPLUG2_ROOT: ${{ github.workspace }}/iPlug2
-          SITE_ORIGIN: ${{ steps.pages.outputs.base_path }}/enscripten/
+          SITE_ORIGIN: ${{ steps.pages.outputs.base_path }}/wam/
         run: |
           set -euo pipefail
 
@@ -61,9 +61,9 @@ jobs:
 
           bash ./scripts/makedist-web.sh off "$SITE_ORIGIN"
 
-          rm -rf docs/enscripten
-          mkdir -p docs/enscripten
-          cp -a build-web/. docs/enscripten/
+          rm -rf docs/wam
+          mkdir -p docs/wam
+          cp -a build-web/. docs/wam/
 
       - name: Verify iPlug2 web dependencies
         shell: bash
